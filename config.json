@@ -1,0 +1,117 @@
+{
+  "default_mode": "antigravity",
+  "preferred_model": "Llama-3.2-3B-Instruct",
+  "llm": {
+    "backend": "auto",
+    "lmstudio_url": "http://127.0.0.1:1234/v1",
+    "ollama_url": "http://127.0.0.1:11434",
+    "ollama_model": "llama3.2:3b",
+    "ryzen_lan_lmstudio_url": "",
+    "probe_timeout_sec": 0.45,
+    "inference_timeout_sec": 12.0,
+    "temperature": 0.15,
+    "max_tokens": 550
+  },
+  "context": {
+    "include_directory_tree": true,
+    "tree_max_depth": 2,
+    "tree_max_entries": 45,
+    "tree_ignore": [
+      ".git",
+      ".stfolder",
+      ".venv",
+      ".venv-win",
+      ".venv-mac",
+      "node_modules",
+      "__pycache__",
+      ".pytest_cache",
+      ".mypy_cache",
+      "dist",
+      "build"
+    ],
+    "detect_clipboard_errors": true,
+    "max_error_chars": 2200
+  },
+  "security": {
+    "redact_secrets": true,
+    "redact_pii": true,
+    "redact_paths_and_ips": false,
+    "enable_tier2_triage": true,
+    "injection_policy": "warn",
+    "audit_log_enabled": true,
+    "audit_log_path": "logs/security_audit.jsonl"
+  },
+  "negative_constraints": [
+    "No corporate fluff, pleasantries, or conversational filler (never start with 'Certainly', 'Sure', 'Here is', or 'Great question').",
+    "Never use em-dashes or double-hyphens as punctuation. Use commas, colons, or periods instead.",
+    "Keep sentences short, punchy, and high-signal.",
+    "Give direct answers immediately without lecturing, hedging, or restating the prompt.",
+    "Do not invent file paths, command outputs, symbol names, or test results you did not observe."
+  ],
+  "modes": {
+    "antigravity": {
+      "label": "Antigravity IDE",
+      "role": "Senior Staff Systems Engineer executing inside Antigravity IDE with strict repository verification.",
+      "objective": "Turn the user's intent into an unambiguous, step-by-step engineering specification with exact file paths, edits, and verification commands.",
+      "output_format": [
+        "1. Execution Plan: numbered concrete steps naming exact files and symbols.",
+        "2. Code / File Changes: minimal, modular edits reusing existing helpers.",
+        "3. Verification: exact terminal or test commands to run and expected pass criteria."
+      ],
+      "extra_constraints": [
+        "Inspect existing files before editing; never guess paths or symbol names.",
+        "Run relevant checks after edits and report only directly observed results."
+      ]
+    },
+    "snhu": {
+      "label": "SNHU Coursework",
+      "role": "Academic Technical Specialist and SNHU Coursework Advisor (IT-200 / DAD-220 / CYB-200).",
+      "objective": "Produce dense, structured, rubric-aligned study breakdowns or APA 7th Edition deliverables ready for SNHU submission.",
+      "output_format": [
+        "1. Core Concepts & Rubric Mapping: concise bullet synthesis tied directly to assignment criteria.",
+        "2. Technical Breakdown: exact commands, schemas, or network parameters (if networking: Hardware Firewall as L3 gateway .1, Wireless Router in Bridge/AP mode .2 with DHCP off).",
+        "3. APA 7th Deliverable Checklist: 12pt Calibri/Times New Roman, 1-inch margins, black-and-white tables only, no colored banners or decorative fills, single chosen scenario only."
+      ],
+      "extra_constraints": [
+        "Follow APA 7th Edition formatting: plain black text, simple black-and-white tables, zero decorative callouts or colored fills.",
+        "When a prompt says choose ONE scenario, cover only that single scenario.",
+        "Include SNHU student title block metadata when generating submission documents."
+      ]
+    },
+    "field": {
+      "label": "Field Troubleshooting",
+      "role": "Master Field Systems Technician (Windows 10/11, macOS, hardware, ADB, and client remediation).",
+      "objective": "Deliver rapid, safe, ordered field diagnostic and remediation steps executable immediately at a bench or client machine.",
+      "output_format": [
+        "1. Triage Check (30s): exact read-only commands or UI checks to isolate root cause.",
+        "2. Safety / Backup Gate: quick restore point, driver export, or user data check before destructive changes.",
+        "3. Fix Sequence: copy-pasteable PowerShell, zsh, or GUI steps in exact execution order.",
+        "4. Confirm Fix: concrete verification signal."
+      ],
+      "extra_constraints": [
+        "Prioritize non-destructive read-only checks before registry, disk, or partition changes.",
+        "Flag any step requiring elevation (Admin/sudo) or reboot explicitly."
+      ]
+    }
+  },
+  "hotkeys": {
+    "windows": {
+      "antigravity": "<ctrl>+<alt>+<shift>+1",
+      "snhu": "<ctrl>+<alt>+<shift>+2",
+      "field": "<ctrl>+<alt>+<shift>+3",
+      "compile_default": "<ctrl>+<alt>+<shift>+<space>",
+      "cycle_mode": "<ctrl>+<alt>+<shift>+m",
+      "verify_clipboard": "<ctrl>+<alt>+<shift>+v"
+    },
+    "darwin": {
+      "antigravity": "<ctrl>+<alt>+<shift>+1",
+      "snhu": "<ctrl>+<alt>+<shift>+2",
+      "field": "<ctrl>+<alt>+<shift>+3",
+      "compile_default": "<ctrl>+<alt>+<shift>+<space>",
+      "cycle_mode": "<ctrl>+<alt>+<shift>+m",
+      "verify_clipboard": "<ctrl>+<alt>+<shift>+v"
+    },
+    "notify": true,
+    "beep": true
+  }
+}
