@@ -13,7 +13,7 @@ Rule for every milestone: **build one small vertical slice, write adversarial te
 ## Milestone 1: Tier 1 Deterministic Security Gate + Red-Team Tests
 - [x] Implement deterministic scrubber & heuristic gate (`prompt_compiler/tier1_regex.py`):
   - Redact common secrets (`sk-...`, `ghp_...`, `AKIA...`, `AIza...`, `xox...`, JWTs, Bearer tokens, `PRIVATE KEY` blocks, secret assignments) and PII (emails, phone numbers).
-  - Add opt-in `--redact-paths` / `security.redact_paths_and_ips` for external sharing so `antigravity` and `field` modes keep working normally.
+  - Add opt-in `--redact-paths` / `security.redact_paths_and_ips` for external sharing so `coding` and `field` modes keep working normally.
   - Strip zero-width / bidirectional control Unicode characters (`U+200B`..`U+200F`, `U+202A`..`U+202E`, `U+2060`, `U+2066`..`U+2069`, `U+FEFF`).
   - Neutralize XML structural tag escapes (`<untrusted_data>`, `<system_rules>`, `<user_intent>`, plus existing structural tags).
   - Flag obvious prompt-injection patterns with structured warning metadata and optional `--strict` blocking.
@@ -41,7 +41,7 @@ Rule for every milestone: **build one small vertical slice, write adversarial te
 - [x] Switch `security.injection_policy` default to `"block"` (deny-by-default) across `config.json`, CLI (`--allow-warn` opt-out), and Studio UI (`#chk-strict` default on), with tightened Tier 1 precision so benign dev prompts and Python tracebacks compile cleanly.
 - [x] Make zero-hook native Win32 `RegisterHotKey` the default hotkey engine on Windows (`--pynput` opt-in, `--win32` kept for compatibility), keeping `pynput` default on macOS/Linux.
 - [x] Add Studio workspace `cwd` containment (`security.allowed_workspace_roots`, defaulting to active `cwd` or `Path.home()`, `403 Forbidden` on out-of-scope paths, and policy-filtered presets).
-- [x] Enforce LLM endpoint egress guards (loopback-only local URLs; private-LAN or `https://` for `ryzen_lan_lmstudio_url` unless `llm.allow_remote_http: true`) and env-only `Authorization: Bearer` (`llm.lan_api_key_env: "RYZEN_LLM_API_KEY"`) sent solely to LAN endpoints.
+- [x] Enforce LLM endpoint egress guards (loopback-only local URLs; private-LAN or `https://` for `lan_lmstudio_url` unless `llm.allow_remote_http: true`) and env-only `Authorization: Bearer` (`llm.lan_api_key_env: "LAN_LLM_API_KEY"`) sent solely to LAN endpoints.
 - [x] Apply owner-only file ACLs on both POSIX (`0o600`) and Windows (best-effort `icacls` with `CREATE_NO_WINDOW`) on creation/rotation for `logs/security_audit.jsonl` and `logs/ui_session.json`.
 
 ## Milestone 6: Visual Smuggling, Voice Filler-Split, Multilingual & Tier 3 De-Obfuscation

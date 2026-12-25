@@ -128,7 +128,7 @@ class DaemonState:
     ) -> None:
         self.cfg = cfg
         self.modes = available_modes(cfg)
-        self.active_mode = (default_mode or cfg.get("default_mode") or "antigravity").lower()
+        self.active_mode = (default_mode or cfg.get("default_mode") or "coding").lower()
         if self.active_mode not in self.modes and self.modes:
             self.active_mode = self.modes[0]
         self.cwd = cwd or Path.cwd()

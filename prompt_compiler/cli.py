@@ -55,7 +55,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_comp = sub.add_parser("compile", help="Compile text, stdin, or clipboard into an XML prompt.")
     p_comp.add_argument("text", nargs="*", help="Voice dump or rough prompt text.")
-    p_comp.add_argument("-m", "--mode", help="Target routing mode (antigravity, snhu, field).")
+    p_comp.add_argument("-m", "--mode", help="Target routing mode (coding, academic, field).")
     p_comp.add_argument("-c", "--clip", action="store_true", help="Read input from clipboard.")
     p_comp.add_argument("-w", "--write-clip", action="store_true", help="Copy compiled XML to clipboard.")
     p_comp.add_argument("--cwd", type=Path, default=None, help="Override workspace directory for tree/hints.")
@@ -234,7 +234,7 @@ def _cmd_doctor() -> int:
     tools = detect_installed_tools()
     lms_url = str(llm_cfg.get("lmstudio_url", "http://127.0.0.1:1234/v1"))
     ol_url = str(llm_cfg.get("ollama_url", "http://127.0.0.1:11434"))
-    lan_url = str(llm_cfg.get("ryzen_lan_lmstudio_url", "")).strip()
+    lan_url = str(llm_cfg.get("lan_lmstudio_url", "")).strip()
 
     lms_model = probe_lmstudio(lms_url, preferred, timeout=timeout)
     ol_model = probe_ollama(ol_url, str(llm_cfg.get("ollama_model", "llama3.2:3b")), timeout=timeout)
@@ -304,9 +304,9 @@ def _cmd_doctor() -> int:
     print(f"LM Studio:   {lms_url} -> {lms_model or 'OFFLINE (start LM Studio local server on port 1234)'}")
     print(f"Ollama:      {ol_url} -> {ol_model or 'OFFLINE'}")
     if lan_url:
-        lan_note = " (env: RYZEN_LLM_URL)" if sources["ryzen_lan_env"] else ""
+        lan_note = " (env: LAN_LLM_URL)" if sources["lan_env"] else ""
         auth_note = " | bearer=set" if lan_token else " | bearer=unset"
-        print(f"Ryzen LAN:   {lan_url}{lan_note}{auth_note} -> {lan_model or 'OFFLINE'}")
+        print(f"LAN LLM:     {lan_url}{lan_note}{auth_note} -> {lan_model or 'OFFLINE'}")
     print("Fallback:    deterministic rule-engine READY")
     return 0
 

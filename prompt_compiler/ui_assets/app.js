@@ -14,7 +14,7 @@
   const MAX_PASTED_HTML_CHARS = 450000;
 
   const state = {
-    mode: "antigravity",
+    mode: "coding",
     modes: [],
     lastXml: "",
     lastVerifyReport: null,
@@ -175,8 +175,8 @@
     const list = $("hotkey-list");
     list.replaceChildren();
     const labels = {
-      antigravity: "Coding",
-      snhu: "SNHU",
+      coding: "Coding",
+      academic: "Academic",
       field: "Field",
       compile_default: "Default",
       cycle_mode: "Cycle Mode",
@@ -631,7 +631,7 @@
   async function init() {
     try {
       const data = await api("/api/status");
-      state.mode = data.active_mode || data.default_mode || "antigravity";
+      state.mode = data.active_mode || data.default_mode || "coding";
       state.lastModeSeq = Number(data.mode_seq || 0);
       renderModes(data.modes || [], data.hotkeys || {});
       renderHotkeys(data.hotkeys || {});

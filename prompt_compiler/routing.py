@@ -19,7 +19,7 @@ def resolve_mode(cfg: dict[str, Any], mode: str | None) -> tuple[str, dict[str, 
     if not isinstance(modes, dict) or not modes:
         raise ValueError("No routing modes configured.")
     req_mode = mode.strip() if isinstance(mode, str) else ""
-    default_mode = str(cfg.get("default_mode") or "antigravity").strip()
+    default_mode = str(cfg.get("default_mode") or "coding").strip()
     chosen = (req_mode or default_mode).lower()
     if chosen not in modes or not isinstance(modes[chosen], dict):
         valid = ", ".join(sorted(modes)) or "(none)"

@@ -140,13 +140,7 @@ def detect_machine_profile() -> dict[str, str]:
         ram_gb = _get_windows_ram_gb()
         os_desc = f"Windows {platform.release()} ({platform.version()})"
         shell = "PowerShell" if os.environ.get("PSModulePath") else "cmd.exe"
-        cpu_lower = cpu.lower()
-        if "ryzen 7" in cpu_lower:
-            rig_label = "Ryzen 7 Desktop/AIO Cockpit"
-        elif "ryzen" in cpu_lower:
-            rig_label = f"Ryzen Workstation ({hostname})"
-        else:
-            rig_label = f"Windows Workstation ({hostname})"
+        rig_label = f"Windows Workstation ({hostname})"
     elif sys_name == "Darwin":
         cpu = _run_quick(["sysctl", "-n", "machdep.cpu.brand_string"]) or f"Apple Silicon ({arch})"
         mem_bytes = _run_quick(["sysctl", "-n", "hw.memsize"])
@@ -155,8 +149,8 @@ def detect_machine_profile() -> dict[str, str]:
         os_desc = f"macOS {mac_ver} ({arch})"
         shell = Path(os.environ.get("SHELL", "/bin/zsh")).name
         rig_label = (
-            "MacBook Air (Apple Silicon)"
-            if "macbook" in hostname.lower() or arch == "arm64"
+            f"macOS Apple Silicon ({hostname})"
+            if arch == "arm64"
             else f"macOS Workstation ({hostname})"
         )
     else:

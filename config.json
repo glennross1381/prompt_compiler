@@ -1,13 +1,13 @@
 {
-  "default_mode": "antigravity",
+  "default_mode": "coding",
   "preferred_model": "Llama-3.2-3B-Instruct",
   "llm": {
     "backend": "auto",
     "lmstudio_url": "http://127.0.0.1:1234/v1",
     "ollama_url": "http://127.0.0.1:11434",
     "ollama_model": "llama3.2:3b",
-    "ryzen_lan_lmstudio_url": "",
-    "lan_api_key_env": "RYZEN_LLM_API_KEY",
+    "lan_lmstudio_url": "",
+    "lan_api_key_env": "LAN_LLM_API_KEY",
     "allow_remote_http": false,
     "probe_timeout_sec": 0.45,
     "inference_timeout_sec": 12.0,
@@ -52,9 +52,9 @@
     "Do not invent file paths, command outputs, symbol names, or test results you did not observe."
   ],
   "modes": {
-    "antigravity": {
-      "label": "Antigravity IDE",
-      "role": "Senior Staff Systems Engineer executing inside Antigravity IDE with strict repository verification.",
+    "coding": {
+      "label": "Coding & Engineering",
+      "role": "Senior Staff Systems Engineer executing inside a local repository with strict verification.",
       "objective": "Turn the user's intent into an unambiguous, step-by-step engineering specification with exact file paths, edits, and verification commands.",
       "output_format": [
         "1. Execution Plan: numbered concrete steps naming exact files and symbols.",
@@ -66,19 +66,19 @@
         "Run relevant checks after edits and report only directly observed results."
       ]
     },
-    "snhu": {
-      "label": "SNHU Coursework",
-      "role": "Academic Technical Specialist and SNHU Coursework Advisor (IT-200 / DAD-220 / CYB-200).",
-      "objective": "Produce dense, structured, rubric-aligned study breakdowns or APA 7th Edition deliverables ready for SNHU submission.",
+    "academic": {
+      "label": "Academic & Research",
+      "role": "Academic Technical Specialist and Research Writing Advisor.",
+      "objective": "Produce dense, structured, rubric-aligned study breakdowns or APA 7th Edition deliverables ready for academic submission.",
       "output_format": [
         "1. Core Concepts & Rubric Mapping: concise bullet synthesis tied directly to assignment criteria.",
-        "2. Technical Breakdown: exact commands, schemas, or network parameters (if networking: Hardware Firewall as L3 gateway .1, Wireless Router in Bridge/AP mode .2 with DHCP off).",
+        "2. Technical Breakdown: exact commands, schemas, citations, or technical parameters.",
         "3. APA 7th Deliverable Checklist: 12pt Calibri/Times New Roman, 1-inch margins, black-and-white tables only, no colored banners or decorative fills, single chosen scenario only."
       ],
       "extra_constraints": [
         "Follow APA 7th Edition formatting: plain black text, simple black-and-white tables, zero decorative callouts or colored fills.",
         "When a prompt says choose ONE scenario, cover only that single scenario.",
-        "Include SNHU student title block metadata when generating submission documents."
+        "Include standard APA 7th title page metadata when generating submission documents."
       ]
     },
     "field": {
@@ -99,16 +99,16 @@
   },
   "hotkeys": {
     "windows": {
-      "antigravity": "<ctrl>+<alt>+<shift>+1",
-      "snhu": "<ctrl>+<alt>+<shift>+2",
+      "coding": "<ctrl>+<alt>+<shift>+1",
+      "academic": "<ctrl>+<alt>+<shift>+2",
       "field": "<ctrl>+<alt>+<shift>+3",
       "compile_default": "<ctrl>+<alt>+<shift>+<space>",
       "cycle_mode": "<ctrl>+<alt>+<shift>+m",
       "verify_clipboard": "<ctrl>+<alt>+<shift>+v"
     },
     "darwin": {
-      "antigravity": "<ctrl>+<alt>+<shift>+1",
-      "snhu": "<ctrl>+<alt>+<shift>+2",
+      "coding": "<ctrl>+<alt>+<shift>+1",
+      "academic": "<ctrl>+<alt>+<shift>+2",
       "field": "<ctrl>+<alt>+<shift>+3",
       "compile_default": "<ctrl>+<alt>+<shift>+<space>",
       "cycle_mode": "<ctrl>+<alt>+<shift>+m",

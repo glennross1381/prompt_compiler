@@ -145,11 +145,11 @@ def _normalize_config(
     else:
         llm_cfg["allow_remote_http"] = raw_allow_remote
 
-    raw_key_env = llm_cfg.get("lan_api_key_env", "RYZEN_LLM_API_KEY")
+    raw_key_env = llm_cfg.get("lan_api_key_env", "LAN_LLM_API_KEY")
     if not isinstance(raw_key_env, str):
         if "lan_api_key_env" in llm_cfg and warnings is not None:
-            warnings.append("Invalid llm.lan_api_key_env; defaulting to 'RYZEN_LLM_API_KEY'.")
-        llm_cfg["lan_api_key_env"] = "RYZEN_LLM_API_KEY"
+            warnings.append("Invalid llm.lan_api_key_env; defaulting to 'LAN_LLM_API_KEY'.")
+        llm_cfg["lan_api_key_env"] = "LAN_LLM_API_KEY"
     else:
         llm_cfg["lan_api_key_env"] = raw_key_env.strip()
 
@@ -223,7 +223,7 @@ def inspect_config_sources(config_path: Path | None = None) -> dict[str, Any]:
         "local_override_exists": local_exists,
         "local_override_loaded": local_loaded,
         "local_override_error": local_error,
-        "ryzen_lan_env": bool(os.environ.get("RYZEN_LLM_URL", "").strip()),
+        "lan_env": bool(os.environ.get("LAN_LLM_URL", "").strip()),
     }
 
 
@@ -246,11 +246,11 @@ def load_config(config_path: Path | None = None) -> dict[str, Any]:
                 f"Ignoring malformed local override {LOCAL_OVERRIDE_PATH}: {exc}"
             )
 
-    env_lan = os.environ.get("RYZEN_LLM_URL", "").strip()
+    env_lan = os.environ.get("LAN_LLM_URL", "").strip()
     if env_lan:
         if not isinstance(data.get("llm"), dict):
             data["llm"] = {}
-        data["llm"]["ryzen_lan_lmstudio_url"] = env_lan
+        data["llm"]["lan_lmstudio_url"] = env_lan
 
     _normalize_config(data, warnings=warnings)
     for note in warnings:

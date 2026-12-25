@@ -18,11 +18,11 @@ prompt_compiler/
 │   ├── tier1_regex.py               # Tier 1 ingress gate: Unicode/homoglyph/HTML visual-smuggling, multilingual/encoded probes, secret/PII scrub, XML neutralization
 │   ├── tier2_local_llm.py           # Tier 2 chunked SLM indirect-injection triage with fail-closed deterministic floor
 │   ├── tier3_verifier.py            # Tier 3 pre-execution output/command scanner (de-obfuscation, destructive shell/script/SQL/cloud ops, RCE, leaks)
-│   ├── llm_backend.py               # Failover inference client: LM Studio -> Ollama -> Ryzen LAN -> deterministic rule engine
+│   ├── llm_backend.py               # Failover inference client: LM Studio -> Ollama -> LAN LM Studio -> deterministic rule engine
 │   ├── cleaner.py                   # Voice-dump filler removal (including comma-wrapped fillers), stutter collapse, em-dash elimination, XML extraction
-│   ├── routing.py                   # Target mode resolution (`antigravity`, `snhu`, `field`) and negative constraint merging
+│   ├── routing.py                   # Target mode resolution (`coding`, `academic`, `field`) and negative constraint merging
 │   ├── env_context.py               # Hardware/OS profiling, tool detection, bounded directory tree, project hints, error log detection
-│   ├── config.py                    # `config.json` loader with deep-merged `config.local.json` and `RYZEN_LLM_URL` overrides
+│   ├── config.py                    # `config.json` loader with deep-merged `config.local.json` and `LAN_LLM_URL` overrides
 │   ├── audit.py                     # Thread-safe rotating JSONL telemetry logger (owner-only ACLs, counts/verdicts only, never raw secrets)
 │   ├── hotkey_daemon.py             # Cross-platform global hotkey daemon (zero-hook Win32 `RegisterHotKey` default on Windows; `pynput` on macOS/Linux)
 │   ├── clipboard.py                 # Native OS text + rich HTML (`CF_HTML`) clipboard bridge (Win32, macOS `pbpaste`/`osascript`, Linux Wayland/X11)
@@ -32,10 +32,10 @@ prompt_compiler/
 │       ├── index.html               # Prompt Compiler Studio single-page layout (accessible ARIA landmarks, session token injected)
 │       ├── app.js                   # Vanilla JS client: mode cards, compile/verify, HTML paste capture, keyboard shortcuts, live hotkey sync
 │       └── styles.css               # Studio dark theme, status pills, card layout, focus states, and responsive grid styling
-├── tests/                           # Automated `unittest` suite (80 tests)
+├── tests/                           # Automated `unittest` suite (81 tests)
 │   ├── test_compiler.py             # Cleaner, context, routing, config/egress/LAN auth, CF_HTML/filler-split, CLI, and daemon tests (34 tests)
 │   ├── test_security.py             # Red-team tests for Tier 1 visual/multilingual/hex, Tier 2, Tier 3 de-obfuscation, and audit log (31 tests)
-│   └── test_ui_server.py            # Loopback Host/Origin/token/CSRF/CSP, cwd containment, CF_HTML paste, ACL, and hotkey bridge tests (15 tests)
+│   └── test_ui_server.py            # Loopback Host/Origin/token/CSRF/CSP, cwd containment, CF_HTML paste, ACL, default-browser, and hotkey bridge tests (16 tests)
 ├── logs/                            # Local runtime artifacts (gitignored and Syncthing-ignored)
 │   ├── security_audit.jsonl         # Append-only JSONL telemetry stream for compile and verify events
 │   ├── ui_session.json              # Ephemeral active Studio PID/port/token file for single-instance window reuse
@@ -108,14 +108,14 @@ prompt_compiler/
 |                                      |                                      |
 |  4. Prompt Synthesis & Failover (llm_backend.py + routing.py)               |
 |     - Chain: Local LM Studio (1234) -> Local Ollama (11434) ->              |
-|              Ryzen LAN LM Studio -> Deterministic Rule Engine               |
+|              LAN LM Studio -> Deterministic Rule Engine                     |
 |     - Emit <role>, <context>, <constraints>, <task>, <output_format>        |
 +======================+====================================+=================+
                        |                                    |
                        v                                    v
         +------------------------------+      +-------------------------------+
         | Audit Logger (audit.py)      |      | Target Model / IDE            |
-        | -> logs/security_audit.jsonl |      | (Antigravity IDE, Frontier UI)|
+        | -> logs/security_audit.jsonl |      | (Coding IDE, Frontier UI)    |
         +------------------------------+      +---------------+---------------+
                                                               |
                                                               | Model Response /
@@ -137,9 +137,9 @@ prompt_compiler/
 ### 3.1. Frontend
 
 * **Name:** Prompt Compiler Studio (`prompt_compiler/ui_assets/`)
-* **Description:** A local single-page desktop web interface for composing or pasting voice dumps, selecting routing modes (`antigravity`, `snhu`, `field`), switching workspace directories via policy-filtered presets, choosing the inference backend, toggling path redaction or strict injection blocking (checked by default to match deny-by-default `"block"` policy, uncheckable for explicit `strict: false`), inspecting compiled XML as collapsible "Pretty Cards" (with per-section copy buttons) or raw XML, running Tier 3 verification reports, and viewing a live synced activity feed of global hotkey compilations, mode switches, and verifications. Captures rich clipboard HTML (`text/html` / `CF_HTML`) on both **Paste Clipboard** (`GET /api/clipboard`) and native `Ctrl+V` paste events into `#input-text` (never rendered into the DOM; shows an `HTML scan active` indicator and forwards `clipboard_html` to `POST /api/compile`). Includes full ARIA semantics (`radiogroup`/`radio`, WAI-ARIA `tablist`/`tab`/`tabpanel`, `alert`, `log`), visible `:focus-visible` states, `prefers-reduced-motion` support, keyboard shortcuts (`Ctrl+Enter`, `Ctrl+Shift+Enter`, `Alt+1/2/3`, `Esc`), and automatic URL `?token=` scrubbing via `history.replaceState`.
+* **Description:** A local single-page desktop web interface for composing or pasting voice dumps, selecting routing modes (`coding`, `academic`, `field`), switching workspace directories via policy-filtered presets, choosing the inference backend, toggling path redaction or strict injection blocking (checked by default to match deny-by-default `"block"` policy, uncheckable for explicit `strict: false`), inspecting compiled XML as collapsible "Pretty Cards" (with per-section copy buttons) or raw XML, running Tier 3 verification reports, and viewing a live synced activity feed of global hotkey compilations, mode switches, and verifications. Captures rich clipboard HTML (`text/html` / `CF_HTML`) on both **Paste Clipboard** (`GET /api/clipboard`) and native `Ctrl+V` paste events into `#input-text` (never rendered into the DOM; shows an `HTML scan active` indicator and forwards `clipboard_html` to `POST /api/compile`). Includes full ARIA semantics (`radiogroup`/`radio`, WAI-ARIA `tablist`/`tab`/`tabpanel`, `alert`, `log`), visible `:focus-visible` states, `prefers-reduced-motion` support, keyboard shortcuts (`Ctrl+Enter`, `Ctrl+Shift+Enter`, `Alt+1/2/3`, `Esc`), and automatic URL `?token=` scrubbing via `history.replaceState`.
 * **Technologies:** Vanilla HTML5 (`index.html`), ES6+ JavaScript (`app.js`), and custom CSS (`styles.css`) with zero external frontend frameworks, build steps, or CDN requests.
-* **Deployment:** Served directly from local disk by `ui_server.py` on `127.0.0.1` and opened inside a dedicated frameless Chromium (`msedge`, `chrome`, or `brave`) `--app` window using an OS-local browser profile outside Syncthing (falling back to the default system browser).
+* **Deployment:** Served directly from local disk by `ui_server.py` on `127.0.0.1` and opened in the user's OS default browser (launching a dedicated frameless `--app` window with an isolated per-browser profile when the default browser is Chromium-based, or falling back directly to `webbrowser.open()` otherwise).
 
 ### 3.2. Backend Services
 
@@ -168,10 +168,10 @@ prompt_compiler/
 #### 3.2.3. Local LLM Failover Client
 
 * **Name:** `llm_backend.py`
-* **Description:** Shared inference client powering both prompt compilation and Tier 2 SLM triage. Enforces strict egress validation via `validate_llm_endpoint()` before any TCP/HTTP traffic: `lmstudio_url` and `ollama_url` must target loopback hosts (`127.0.0.0/8`, `::1`, `localhost`), and `ryzen_lan_lmstudio_url` is restricted to loopback, RFC1918, link-local, CGNAT (`100.64.0.0/10`), IPv6 ULA, or `https://` unless `llm.allow_remote_http: true`. Supports optional `Authorization: Bearer <token>` via `get_lan_bearer_token()` read from `os.environ.get(lan_api_key_env)` (default `RYZEN_LLM_API_KEY`) sent strictly to `ryzen_lan_lmstudio_url` (never to local endpoints, never stored in config, never logged). Uses a fast TCP pre-check (`_is_tcp_open`, <=80ms on loopback), a direct loopback HTTP opener bypassing system proxies, `http`/`https` scheme validation, a 2 MiB JSON response cap, and strict backend override validation so offline or malformed endpoints fail fast and cleanly. Falls back to the deterministic engine if an LLM returns zero XML tags. Follows a strict failover chain:
+* **Description:** Shared inference client powering both prompt compilation and Tier 2 SLM triage. Enforces strict egress validation via `validate_llm_endpoint()` before any TCP/HTTP traffic: `lmstudio_url` and `ollama_url` must target loopback hosts (`127.0.0.0/8`, `::1`, `localhost`), and `lan_lmstudio_url` is restricted to loopback, RFC1918, link-local, CGNAT (`100.64.0.0/10`), IPv6 ULA, or `https://` unless `llm.allow_remote_http: true`. Supports optional `Authorization: Bearer <token>` via `get_lan_bearer_token()` read from `os.environ.get(lan_api_key_env)` (default `LAN_LLM_API_KEY`) sent strictly to `lan_lmstudio_url` (never to local endpoints, never stored in config, never logged). Uses a fast TCP pre-check (`_is_tcp_open`, <=80ms on loopback), a direct loopback HTTP opener bypassing system proxies, `http`/`https` scheme validation, a 2 MiB JSON response cap, and strict backend override validation so offline or malformed endpoints fail fast and cleanly. Falls back to the deterministic engine if an LLM returns zero XML tags. Follows a strict failover chain:
   1. Local LM Studio (`http://127.0.0.1:1234/v1`, OpenAI-compatible `/models` and `/chat/completions`, preferring `Llama-3.2-3B-Instruct`).
   2. Local Ollama (`http://127.0.0.1:11434`, `/api/tags` and `/api/chat`, preferring `llama3.2:3b`).
-  3. Optional Ryzen LAN LM Studio server (`config.local.json` -> `llm.ryzen_lan_lmstudio_url` or `RYZEN_LLM_URL`).
+  3. Optional LAN LM Studio server (`config.local.json` -> `llm.lan_lmstudio_url` or `LAN_LLM_URL`).
   4. Instant deterministic rule engine (`compile_deterministic`) if all endpoints are unreachable or `-b deterministic` is requested.
 * **Technologies:** Python stdlib `socket`, `urllib.request`, `json`.
 * **Deployment:** In-process library module.
@@ -198,8 +198,8 @@ prompt_compiler/
 
 * **Name:** Primary & Machine-Local JSON Configuration
 * **Type:** Flat JSON files (`config.json` and optional gitignored `config.local.json`)
-* **Purpose:** Stores default routing mode, preferred model names, LLM server URLs/timeouts/generation parameters (`allow_remote_http: false`, `lan_api_key_env: "RYZEN_LLM_API_KEY"`), directory tree limits and ignore lists, security gate toggles (`injection_policy: "block"`, `allowed_workspace_roots: []`), global negative constraints, target mode definitions (`antigravity`, `snhu`, `field`), and per-OS hotkey mappings. `config.py` deep-merges `config.local.json` (warning to stderr and falling back cleanly if malformed or non-dict), normalizes invalid backend/policy/numeric/list settings, applies `RYZEN_LLM_URL` / `PROMPT_COMPILER_CONFIG` overrides at load time, and exposes `inspect_config_sources()` for diagnostics.
-* **Key Schemas/Sections:** `llm`, `context`, `security`, `negative_constraints`, `modes.{antigravity,snhu,field}`, `hotkeys.{windows,darwin}`.
+* **Purpose:** Stores default routing mode, preferred model names, LLM server URLs/timeouts/generation parameters (`allow_remote_http: false`, `lan_api_key_env: "LAN_LLM_API_KEY"`), directory tree limits and ignore lists, security gate toggles (`injection_policy: "block"`, `allowed_workspace_roots: []`), global negative constraints, target mode definitions (`coding`, `academic`, `field`), and per-OS hotkey mappings. `config.py` deep-merges `config.local.json` (warning to stderr and falling back cleanly if malformed or non-dict), normalizes invalid backend/policy/numeric/list settings, applies `LAN_LLM_URL` / `PROMPT_COMPILER_CONFIG` overrides at load time, and exposes `inspect_config_sources()` for diagnostics.
+* **Key Schemas/Sections:** `llm`, `context`, `security`, `negative_constraints`, `modes.{coding,academic,field}`, `hotkeys.{windows,darwin}`.
 
 ### 4.2. Security Audit Telemetry Log
 
@@ -224,9 +224,9 @@ prompt_compiler/
 * **Ollama Local Server (Optional):**
   * **Purpose:** Secondary local SLM fallback if LM Studio is offline (prefers `llama3.2:3b`).
   * **Integration Method:** Ollama REST API (`GET /api/tags`, `POST /api/chat`) over localhost HTTP (`127.0.0.1:11434`).
-* **Ryzen LAN LM Studio Server (Optional):**
-  * **Purpose:** Allows a secondary laptop (e.g., MacBook Air) to offload local SLM inference over the private LAN to a desktop workstation.
-  * **Integration Method:** OpenAI-compatible HTTP endpoint configured in `config.local.json` (`llm.ryzen_lan_lmstudio_url`) or `RYZEN_LLM_URL`.
+* **LAN LM Studio Server (Optional):**
+  * **Purpose:** Allows a secondary laptop or workstation to offload local SLM inference over the private LAN to a desktop workstation.
+  * **Integration Method:** OpenAI-compatible HTTP endpoint configured in `config.local.json` (`llm.lan_lmstudio_url`) or `LAN_LLM_URL`.
 * **Native OS Subsystems:**
   * **Purpose:** System clipboard access, global hotkey hooks, hardware/RAM profiling, audio cues, desktop alerts, and Chromium `--app` window launching.
   * **Integration Method:** Python `ctypes`/`winreg`/`winsound` (Windows), `pbpaste`/`pbcopy`/`sysctl`/`sw_vers`/`afplay`/`osascript` (macOS), `wl-clipboard`/`xclip`/`xsel` (Linux), and `subprocess.Popen` for local Chromium binaries.
@@ -239,7 +239,7 @@ prompt_compiler/
 ## 6. Deployment & Infrastructure
 
 * **Runtime / Hosting Model:** 100% local workstation execution (zero cloud services, zero outbound external API calls, zero telemetry egress). Runs on Windows 10/11 (x86_64) and macOS (Apple Silicon / Intel), with Linux CLI/clipboard support.
-* **Environment Isolation:** Per-machine Python virtual environments (`.venv/`) created by `setup_windows.ps1` and `setup_mac.sh`. Chromium `--app` profiles are stored in OS-local cache/AppData paths outside Syncthing (`%LOCALAPPDATA%\PromptCompiler\AppProfile` on Windows, `~/Library/Caches/PromptCompiler/AppProfile` on macOS).
+* **Environment Isolation:** Per-machine Python virtual environments (`.venv/`) created by `setup_windows.ps1` and `setup_mac.sh`. Chromium `--app` profiles are stored in OS-local cache/AppData paths outside Syncthing (`%LOCALAPPDATA%\PromptCompiler\AppProfile-<browser>` on Windows, `~/Library/Caches/PromptCompiler/AppProfile-<browser>` on macOS).
 * **Entrypoint Launchers:**
   * Windows Studio + Hotkeys (windowless): `Launch_Prompt_Compiler_Windows.bat` (`pythonw.exe pc.py ui`)
   * Windows Headless Hotkeys: `Launch_Daemon_Console.bat` (`python.exe pc.py daemon`)
@@ -265,9 +265,9 @@ prompt_compiler/
 * **Human-in-the-Loop Execution:** `prompt_compiler` never executes generated commands; Tier 3 verification acts as an explicit pre-execution safety gate (`pc.py verify` or `Ctrl+Alt+Shift+V`).
 
 ### Data Privacy & Encryption
-* **Zero Cloud Processing & Egress Guard:** All cleaning, redaction, context capture, triage, and compilation occur locally or across an explicitly configured private LAN / HTTPS endpoint. `validate_llm_endpoint()` restricts `lmstudio_url` and `ollama_url` to loopback hosts and restricts `ryzen_lan_lmstudio_url` to loopback, RFC1918, link-local, CGNAT (`100.64.0.0/10`), IPv6 ULA, or `https://` unless `llm.allow_remote_http: true`.
+* **Zero Cloud Processing & Egress Guard:** All cleaning, redaction, context capture, triage, and compilation occur locally or across an explicitly configured private LAN / HTTPS endpoint. `validate_llm_endpoint()` restricts `lmstudio_url` and `ollama_url` to loopback hosts and restricts `lan_lmstudio_url` to loopback, RFC1918, link-local, CGNAT (`100.64.0.0/10`), IPv6 ULA, or `https://` unless `llm.allow_remote_http: true`.
 * **Zero-Secret Audit Logs & Owner-Only ACLs:** `audit.py` logs redaction category counts and rule IDs only, never raw secret values or prompt bodies, and restricts `logs/security_audit.jsonl` (plus rotated backups) to owner-only permissions on POSIX (`0o600`) and Windows (`icacls`). Tier 3 finding excerpts pass through `redact_secrets()` before display.
-* **LAN Transport & Auth:** Optional `Authorization: Bearer <token>` headers for `ryzen_lan_lmstudio_url` are read exclusively from the environment variable named by `llm.lan_api_key_env` (default `RYZEN_LLM_API_KEY`), never stored in config or logs, and never sent to local loopback endpoints. For untrusted networks, use `https://` or tunnel over SSH/WireGuard.
+* **LAN Transport & Auth:** Optional `Authorization: Bearer <token>` headers for `lan_lmstudio_url` are read exclusively from the environment variable named by `llm.lan_api_key_env` (default `LAN_LLM_API_KEY`), never stored in config or logs, and never sent to local loopback endpoints. For untrusted networks, use `https://` or tunnel over SSH/WireGuard.
 
 ### OWASP LLM Top 10 Threat Model & Known Limitations
 
@@ -285,7 +285,7 @@ prompt_compiler/
   * **Windows:** Run `.\setup_windows.ps1`, then launch Studio via `.\.venv\Scripts\python.exe pc.py ui` (or double-click `Launch_Prompt_Compiler_Windows.bat`).
   * **macOS:** Run `chmod +x setup_mac.sh && ./setup_mac.sh`, grant **Accessibility** and **Input Monitoring** permissions to Terminal/Python in System Settings, then launch via `./Launch_Prompt_Compiler_Mac.command`.
   * **Diagnostics:** Run `python pc.py doctor` to verify rig detection, clipboard access, `pynput` availability, and LM Studio / Ollama / LAN reachability.
-* **Testing Framework:** Python stdlib `unittest`. Run the full suite (80 tests across `tests/test_compiler.py`, `tests/test_security.py`, and `tests/test_ui_server.py`) with:
+* **Testing Framework:** Python stdlib `unittest`. Run the full suite (81 tests across `tests/test_compiler.py`, `tests/test_security.py`, and `tests/test_ui_server.py`) with:
   ```bash
   python -m unittest discover -s tests -v
   ```
@@ -327,7 +327,7 @@ Milestones 0 through 6 in [ROADMAP.md](ROADMAP.md) (Git baseline & public hygien
 * **CSPRNG (Cryptographically Secure Pseudorandom Number Generator):** Source of randomness (`secrets.token_urlsafe`) used for Studio session tokens.
 * **JSONL (JSON Lines):** Newline-delimited JSON format used for append-only telemetry in `logs/security_audit.jsonl`.
 * **Target Routing Modes:** Preconfigured persona, objective, output schema, and constraint profiles in `config.json`:
-  * `antigravity`: IDE engineering specification mode with strict repository verification rules.
-  * `snhu`: Academic coursework mode enforcing SNHU rubric alignment and APA 7th Edition formatting invariants.
+  * `coding`: Software engineering specification mode with strict repository verification rules.
+  * `academic`: Academic coursework and research mode enforcing rubric alignment and APA 7th Edition formatting invariants.
   * `field`: Bench and client-machine troubleshooting mode prioritizing read-only triage and backup gates before destructive actions.
 * **Syncthing:** Peer-to-peer file synchronization tool used to keep `prompt_compiler` rules and source aligned across Windows and macOS workstations while ignoring machine-local state via `.stignore`.

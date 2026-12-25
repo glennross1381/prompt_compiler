@@ -7,6 +7,7 @@ import html as html_lib
 import json
 import os
 import platform
+import plistlib
 import secrets
 import shutil
 import subprocess
@@ -179,7 +180,7 @@ def _probe_llm_status(cfg: dict[str, Any]) -> dict[str, str | None]:
 
     lms_url = str(llm_cfg.get("lmstudio_url", "http://127.0.0.1:1234/v1"))
     ol_url = str(llm_cfg.get("ollama_url", "http://127.0.0.1:11434"))
-    lan_url = str(llm_cfg.get("ryzen_lan_lmstudio_url", "")).strip()
+    lan_url = str(llm_cfg.get("lan_lmstudio_url", "")).strip()
     allow_remote_http = bool(llm_cfg.get("allow_remote_http", False))
 
     lan_model: str | None = None
@@ -230,7 +231,7 @@ class StudioAppState:
 
     def __post_init__(self) -> None:
         modes = available_modes(self.cfg)
-        default_mode = str(self.cfg.get("default_mode", "antigravity")).lower()
+        default_mode = str(self.cfg.get("default_mode", "coding")).lower()
         if modes and default_mode not in modes:
             default_mode = modes[0]
         self._active_mode = default_mode
@@ -407,7 +408,7 @@ class StudioAppState:
             cwd_snapshot = self.cwd
 
         return {
-            "default_mode": str(self.cfg.get("default_mode", "antigravity")),
+            "default_mode": str(self.cfg.get("default_mode", "coding")),
             "active_mode": active_mode,
             "mode_seq": mode_seq,
             "latest_seq": latest_seq,
@@ -993,61 +994,197 @@ def create_ui_server(
     return server, app, actual_port
 
 
-def _find_app_browser() -> str | None:
-    """Locate a Chromium-based browser supporting --app window mode."""
-    sys_name = platform.system()
-    candidates: list[str] = []
-    if sys_name == "Windows":
-        for env_key in ("ProgramFiles(x86)", "ProgramFiles", "LocalAppData"):
-            base = os.environ.get(env_key, "")
-            if base:
-                candidates.extend(
-                    [
-                        str(Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"),
-                        str(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe"),
-                        str(Path(base) / "BraveSoftware" / "Brave-Browser" / "Application" / "brave.exe"),
-                    ]
-                )
-        for cmd in ("msedge", "chrome"):
-            found = shutil.which(cmd)
-            if found:
-                candidates.append(found)
-    elif sys_name == "Darwin":
-        candidates.extend(
-            [
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-                "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-                "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-            ]
-        )
-    else:
-        for cmd in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge"):
-            found = shutil.which(cmd)
-            if found:
-                candidates.append(found)
+_CHROMIUM_APP_BINARIES = frozenset(
+    {
+        "chrome.exe",
+        "chrome",
+        "google chrome",
+        "google-chrome",
+        "chromium.exe",
+        "chromium",
+        "chromium-browser",
+        "msedge.exe",
+        "msedge",
+        "microsoft edge",
+        "microsoft-edge",
+        "brave.exe",
+        "brave",
+        "brave browser",
+        "brave-browser",
+        "vivaldi.exe",
+        "vivaldi",
+    }
+)
 
-    for path in candidates:
-        if path and Path(path).exists():
-            return path
+_MAC_CHROMIUM_BUNDLES = {
+    "com.google.chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "com.microsoft.edgemac": "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "com.brave.browser": "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    "com.vivaldi.vivaldi": "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
+    "org.chromium.chromium": "/Applications/Chromium.app/Contents/MacOS/Chromium",
+}
+
+_LINUX_CHROMIUM_DESKTOPS = {
+    "google-chrome.desktop": ("google-chrome", "chrome"),
+    "chromium.desktop": ("chromium", "chromium-browser"),
+    "chromium-browser.desktop": ("chromium-browser", "chromium"),
+    "microsoft-edge.desktop": ("microsoft-edge",),
+    "brave-browser.desktop": ("brave-browser",),
+    "vivaldi-stable.desktop": ("vivaldi-stable", "vivaldi"),
+}
+
+
+def _parse_windows_command_exe(command: str) -> str | None:
+    """Extract the executable path from a Windows shell\\open\\command string."""
+    text = command.strip()
+    if not text:
+        return None
+    if text.startswith('"'):
+        end = text.find('"', 1)
+        if end <= 1:
+            return None
+        return text[1:end].strip() or None
+    lowered = text.lower()
+    exe_idx = lowered.find(".exe")
+    if exe_idx != -1:
+        end = exe_idx + 4
+        if end == len(text) or text[end].isspace():
+            return text[:end].strip() or None
+    first = text.split(None, 1)[0].strip()
+    return first or None
+
+
+def _get_windows_default_browser_exe() -> str | None:
+    """Resolve the user's configured Windows default HTTP(S) browser executable."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+
+    prog_id = ""
+    for scheme in ("https", "http"):
+        key_path = rf"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice"
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+                value, _ = winreg.QueryValueEx(key, "ProgId")
+            if isinstance(value, str) and value.strip():
+                prog_id = value.strip()
+                break
+        except OSError:
+            continue
+    if not prog_id:
+        return None
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, rf"{prog_id}\shell\open\command") as key:
+            command, _ = winreg.QueryValueEx(key, "")
+    except OSError:
+        return None
+    if not isinstance(command, str):
+        return None
+    return _parse_windows_command_exe(command)
+
+
+def _get_macos_default_browser_exe() -> str | None:
+    """Resolve the user's macOS default browser executable if it supports --app mode."""
+    plist_path = (
+        Path.home()
+        / "Library"
+        / "Preferences"
+        / "com.apple.LaunchServices"
+        / "com.apple.launchservices.secure.plist"
+    )
+    try:
+        data = plistlib.loads(plist_path.read_bytes())
+    except Exception:
+        return None
+    handlers = data.get("LSHandlers")
+    if not isinstance(handlers, list):
+        return None
+    by_scheme: dict[str, str] = {}
+    for entry in handlers:
+        if not isinstance(entry, dict):
+            continue
+        scheme = str(entry.get("LSHandlerURLScheme") or "").strip().lower()
+        role = str(entry.get("LSHandlerRoleAll") or "").strip().lower()
+        if scheme in ("https", "http") and role and scheme not in by_scheme:
+            by_scheme[scheme] = role
+    bundle_id = by_scheme.get("https") or by_scheme.get("http")
+    if not bundle_id:
+        return None
+    candidate = _MAC_CHROMIUM_BUNDLES.get(bundle_id)
+    if candidate and Path(candidate).is_file():
+        return candidate
     return None
 
 
-def _browser_profile_dir() -> Path:
-    """Return an OS-local app profile path outside Syncthing."""
+def _get_linux_default_browser_exe() -> str | None:
+    """Resolve the user's Linux default browser executable if it supports --app mode."""
+    desktop = ""
+    for cmd in (
+        ["xdg-settings", "get", "default-web-browser"],
+        ["xdg-mime", "query", "default", "x-scheme-handler/https"],
+    ):
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                desktop = proc.stdout.strip().splitlines()[0].strip().lower()
+                break
+        except Exception:
+            continue
+    if not desktop:
+        return None
+    for binary in _LINUX_CHROMIUM_DESKTOPS.get(desktop, ()):
+        found = shutil.which(binary)
+        if found:
+            return found
+    return None
+
+
+def _find_app_browser() -> str | None:
+    """Return the OS default browser executable when it supports Chromium --app mode."""
     sys_name = platform.system()
     if sys_name == "Windows":
-        base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
-        return base / "PromptCompiler" / "AppProfile"
+        exe = _get_windows_default_browser_exe()
+        if exe and Path(exe).name.lower() in _CHROMIUM_APP_BINARIES and Path(exe).is_file():
+            return exe
+        return None
     if sys_name == "Darwin":
-        return Path.home() / "Library" / "Caches" / "PromptCompiler" / "AppProfile"
-    return Path.home() / ".cache" / "prompt_compiler" / "app_profile"
+        return _get_macos_default_browser_exe()
+    return _get_linux_default_browser_exe()
+
+
+def _browser_profile_dir(browser_exe: str | None = None) -> Path:
+    """Return an OS-local app profile path outside Syncthing, isolated per browser."""
+    sys_name = platform.system()
+    suffix = ""
+    if browser_exe:
+        stem = Path(browser_exe).stem.lower().replace(" ", "_")
+        safe = "".join(ch for ch in stem if ch.isalnum() or ch in ("_", "-"))
+        if safe:
+            suffix = f"-{safe}"
+    leaf = f"AppProfile{suffix}"
+    if sys_name == "Windows":
+        base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        return base / "PromptCompiler" / leaf
+    if sys_name == "Darwin":
+        return Path.home() / "Library" / "Caches" / "PromptCompiler" / leaf
+    return Path.home() / ".cache" / "prompt_compiler" / leaf
 
 
 def _open_app_window(url: str) -> subprocess.Popen[bytes] | None:
-    """Open the UI in a dedicated frameless app window when possible, else default browser."""
+    """Open the UI in the user's default browser (dedicated --app window if Chromium)."""
     browser = _find_app_browser()
     if browser:
-        profile_dir = _browser_profile_dir()
+        profile_dir = _browser_profile_dir(browser)
         profile_dir.mkdir(parents=True, exist_ok=True)
         args = [
             browser,

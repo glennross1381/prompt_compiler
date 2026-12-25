@@ -144,6 +144,6 @@ jobs:
         run: |
           python pc.py --version
           python pc.py modes
-          python pc.py compile -m antigravity -b deterministic --no-tree "add unit tests for config loader"
-          python pc.py compile -m antigravity -b deterministic --no-tree --allow-warn "add unit tests for config loader"
+          python pc.py compile -m coding -b deterministic --no-tree "add unit tests for config loader"
+          python pc.py compile -m coding -b deterministic --no-tree --allow-warn "add unit tests for config loader"
           python pc.py verify --quiet "git status"

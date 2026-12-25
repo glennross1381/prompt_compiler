@@ -1,4 +1,4 @@
-"""Local LLM client chain: LM Studio -> Ollama -> Ryzen LAN -> deterministic fallback."""
+"""Local LLM client chain: LM Studio -> Ollama -> LAN LM Studio -> deterministic fallback."""
 
 from __future__ import annotations
 
@@ -120,9 +120,9 @@ def validate_llm_endpoint(
 
 
 def get_lan_bearer_token(cfg: dict[str, Any]) -> str | None:
-    """Read optional Bearer token for ryzen_lan_lmstudio_url from the configured environment variable."""
+    """Read optional Bearer token for lan_lmstudio_url from the configured environment variable."""
     llm_cfg = cfg.get("llm") if isinstance(cfg.get("llm"), dict) else {}
-    env_name = str(llm_cfg.get("lan_api_key_env", "RYZEN_LLM_API_KEY")).strip()
+    env_name = str(llm_cfg.get("lan_api_key_env", "LAN_LLM_API_KEY")).strip()
     if not env_name:
         return None
     token = os.environ.get(env_name, "").strip()
@@ -504,7 +504,7 @@ def request_chat_completion(
     temperature_override: float | None = None,
     max_tokens_override: int | None = None,
 ) -> tuple[str, str, str] | None:
-    """Run chat completion across LM Studio -> Ollama -> Ryzen LAN failover chain."""
+    """Run chat completion across LM Studio -> Ollama -> LAN LM Studio failover chain."""
     llm_cfg = cfg.get("llm") if isinstance(cfg.get("llm"), dict) else {}
     choice = _resolve_backend_choice(cfg, backend_override=backend_override)
     if choice in OFFLINE_BACKEND_ALIASES:
@@ -527,7 +527,7 @@ def request_chat_completion(
     lms_url = str(llm_cfg.get("lmstudio_url", "http://127.0.0.1:1234/v1"))
     ol_url = str(llm_cfg.get("ollama_url", "http://127.0.0.1:11434"))
     ol_pref = str(llm_cfg.get("ollama_model", "llama3.2:3b"))
-    lan_url = str(llm_cfg.get("ryzen_lan_lmstudio_url", "")).strip()
+    lan_url = str(llm_cfg.get("lan_lmstudio_url", "")).strip()
     allow_remote_http = bool(llm_cfg.get("allow_remote_http", False))
 
     if choice in ("auto", "lmstudio"):
@@ -641,7 +641,7 @@ def compile_with_backend(
     cfg: dict[str, Any],
     backend_override: str | None = None,
 ) -> CompilationDraft:
-    """Execute compilation via LM Studio, Ollama, Ryzen LAN, or deterministic fallback."""
+    """Execute compilation via LM Studio, Ollama, LAN LM Studio, or deterministic fallback."""
     choice = _resolve_backend_choice(cfg, backend_override=backend_override)
     deterministic = compile_deterministic(cleaned_input, mode_cfg)
     if choice in OFFLINE_BACKEND_ALIASES:
