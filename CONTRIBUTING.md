@@ -26,7 +26,7 @@ Before opening a pull request, run the same checks enforced by `.github/workflow
 # Syntax check
 python -m compileall -q prompt_compiler tests pc.py
 
-# Full unit and security test suite (81 tests)
+# Full unit and security test suite (83 tests)
 python -m unittest discover -s tests -v
 
 # CLI smoke checks
