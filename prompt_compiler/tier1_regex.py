@@ -114,9 +114,55 @@ _SECRET_ASSIGN_RE = re.compile(
     r"([^\s'\"`<>]{8,256})(['\"]?)"
 )
 
-# ReDoS-safe bounded email and phone matchers.
+# ReDoS-safe bounded email, financial/SSN PII, and phone matchers.
 _EMAIL_RE = re.compile(
     r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24}\b"
+)
+_CREDIT_CARD_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])(?<!\d\.)"
+    r"(?:"
+    r"\d{13,19}"
+    r"|\d{4}(?P<cc_sep4>[ -])\d{4}(?P=cc_sep4)\d{4}(?P=cc_sep4)\d{4}(?:(?P=cc_sep4)\d{1,3})?"
+    r"|\d{4}(?P<cc_sep3>[ -])\d{4}(?P=cc_sep3)\d{4}(?P=cc_sep3)\d{1,3}"
+    r"|\d{4}(?P<cc_sep_amex>[ -])\d{6}(?P=cc_sep_amex)\d{4,5}"
+    r"|\d{4}(?P<cc_sep_13>[ -])\d{3}(?P=cc_sep_13)\d{3}(?P=cc_sep_13)\d{3}"
+    r")"
+    r"(?![A-Za-z0-9_-])(?!\.\d)",
+    re.ASCII,
+)
+_SSN_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])(?<!\d\.)(\d{3})-(\d{2})-(\d{4})(?![A-Za-z0-9_-])(?!\.\d)",
+    re.ASCII,
+)
+_ROUTING_LABELED_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])"
+    r"((?:(?:bank|ach|wire)[ \t]+)?"
+    r"(?:routing(?:[ \t]+(?:number|num|no\.?)|_number)?|aba|rtn)"
+    r"(?:[ \t]*#[ \t]*['\"]?[:=]?[ \t]*['\"]?|[ \t]*['\"]?[:=][ \t]*['\"]?|[ \t]+is[ \t]+|[ \t]+))"
+    r"(\d{9}|\d{3}[ -]\d{3}[ -]\d{3})"
+    r"(?![A-Za-z0-9_-])(?!\.\d)(?!:\d)",
+    re.ASCII,
+)
+_ROUTING_STANDALONE_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])(?<!\d\.)(\d{9})(?![A-Za-z0-9_-])(?!\.\d)",
+    re.ASCII,
+)
+_BANK_ACCOUNT_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])"
+    r"("
+    r"(?:bank|checking|savings)(?:[ \t]+|_)account(?:(?:[ \t]+|_)(?:number|num|no\.?))?(?:[ \t]*#[ \t]*['\"]?[:=]?[ \t]*['\"]?|[ \t]*['\"]?[:=][ \t]*['\"]?|[ \t]+is[ \t]+|[ \t]+)"
+    r"|(?:account|acct)(?:(?:[ \t]+|_)(?:number|num|no\.?)(?:[ \t]*#[ \t]*['\"]?[:=]?[ \t]*['\"]?|[ \t]*['\"]?[:=][ \t]*['\"]?|[ \t]+is[ \t]+|[ \t]+)|[ \t]*#[ \t]*['\"]?[:=]?[ \t]*['\"]?)"
+    r"|(?:account|acct|checking|savings)[ \t]*['\"]?[:=][ \t]*['\"]?"
+    r")"
+    r"(\d(?:[ -]?\d){3,16})"
+    r"(?![A-Za-z0-9_-])(?!\.\d)(?!:\d)",
+    re.ASCII,
+)
+_DATE_HYPHEN_OR_SPACE_RE = re.compile(
+    r"^(?:(19|20|21)\d{2}([ -])(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])"
+    r"|(0[1-9]|[12]\d|3[01])([ -])(0[1-9]|1[0-2])\6(19|20|21)\d{2}"
+    r"|(0[1-9]|1[0-2])([ -])(0[1-9]|[12]\d|3[01])\10(19|20|21)\d{2})$",
+    re.ASCII,
 )
 _PHONE_RE = re.compile(
     r"(?<![\d.])(?:\+?1[-.\s]?)?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d)"
@@ -880,6 +926,101 @@ def _replace_secret_assignment(match: re.Match[str]) -> str:
     return f"{prefix}[REDACTED:SECRET]{trailing}{suffix}"
 
 
+def _is_valid_luhn(digits: str) -> bool:
+    """Validate 13-19 ASCII digits using the Luhn checksum (excluding all-zero masks)."""
+    if not digits.isascii() or not digits.isdigit():
+        return False
+    if len(digits) < 13 or len(digits) > 19 or set(digits) == {"0"}:
+        return False
+    total = 0
+    for idx, ch in enumerate(reversed(digits)):
+        val = ord(ch) - 48
+        if idx % 2 == 1:
+            val *= 2
+            if val > 9:
+                val -= 9
+        total += val
+    return total % 10 == 0
+
+
+def _looks_like_timestamp(raw: str, digits: str) -> bool:
+    """Reject contiguous Unix millisecond and YYYYMMDDHHMMSS(mmm) timestamps."""
+    if raw != digits:
+        return False
+    if len(digits) == 13 and "1000000000000" <= digits <= "1999999999999":
+        return True
+    if len(digits) in (14, 17):
+        year = int(digits[0:4])
+        month = int(digits[4:6])
+        day = int(digits[6:8])
+        hour = int(digits[8:10])
+        minute = int(digits[10:12])
+        second = int(digits[12:14])
+        if (
+            1900 <= year <= 2199
+            and 1 <= month <= 12
+            and 1 <= day <= 31
+            and 0 <= hour <= 23
+            and 0 <= minute <= 59
+            and 0 <= second <= 59
+        ):
+            return True
+    return False
+
+
+def _replace_credit_card(match: re.Match[str]) -> str:
+    raw = match.group(0)
+    digits = raw.replace(" ", "").replace("-", "")
+    if not _looks_like_timestamp(raw, digits) and _is_valid_luhn(digits):
+        return "[REDACTED:CREDIT_CARD]"
+    sep = match.group("cc_sep4")
+    if sep and len(digits) > 16:
+        cut = raw.rfind(sep)
+        if cut > 0:
+            prefix_digits = raw[:cut].replace(" ", "").replace("-", "")
+            if len(prefix_digits) == 16 and _is_valid_luhn(prefix_digits):
+                return f"[REDACTED:CREDIT_CARD]{raw[cut:]}"
+    return raw
+
+
+def _is_valid_aba_routing(digits: str) -> bool:
+    """Validate 9 ASCII digits against US ABA Fed prefix ranges and weighted mod-10 checksum."""
+    if len(digits) != 9 or not digits.isascii() or not digits.isdigit() or digits == "000000000":
+        return False
+    prefix = int(digits[:2])
+    if not (
+        0 <= prefix <= 12
+        or 21 <= prefix <= 32
+        or 61 <= prefix <= 72
+        or prefix == 80
+    ):
+        return False
+    d = [ord(ch) - 48 for ch in digits]
+    checksum = 3 * (d[0] + d[3] + d[6]) + 7 * (d[1] + d[4] + d[7]) + (d[2] + d[5] + d[8])
+    return checksum % 10 == 0
+
+
+def _replace_routing_standalone(match: re.Match[str]) -> str:
+    digits = match.group(1)
+    if _is_valid_aba_routing(digits):
+        return "[REDACTED:ROUTING_NUMBER]"
+    return match.group(0)
+
+
+def _replace_bank_account(match: re.Match[str]) -> str:
+    prefix, value = match.group(1), match.group(2)
+    if _DATE_HYPHEN_OR_SPACE_RE.match(value):
+        return match.group(0)
+    return f"{prefix}[REDACTED:BANK_ACCOUNT]"
+
+
+def _replace_ssn(match: re.Match[str]) -> str:
+    area, group, serial = match.group(1), match.group(2), match.group(3)
+    if area in ("000", "666") or area.startswith("9") or group == "00" or serial == "0000":
+        return match.group(0)
+    return "[REDACTED:SSN]"
+
+
 def _replace_non_loopback_ip(match: re.Match[str]) -> str:
     ip = match.group(0)
     if ip in ("127.0.0.1", "0.0.0.0"):
@@ -917,8 +1058,13 @@ _SECRET_RULES: tuple[tuple[str, re.Pattern[str], str | Callable[[re.Match[str]],
     ("secret_assignment", _SECRET_ASSIGN_RE, _replace_secret_assignment),
 )
 
-_PII_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
+_PII_RULES: tuple[tuple[str, re.Pattern[str], str | Callable[[re.Match[str]], str]], ...] = (
     ("email", _EMAIL_RE, "[REDACTED:EMAIL]"),
+    ("credit_card", _CREDIT_CARD_RE, _replace_credit_card),
+    ("ssn", _SSN_RE, _replace_ssn),
+    ("routing_number", _ROUTING_LABELED_RE, r"\1[REDACTED:ROUTING_NUMBER]"),
+    ("bank_account", _BANK_ACCOUNT_RE, _replace_bank_account),
+    ("routing_number", _ROUTING_STANDALONE_RE, _replace_routing_standalone),
     ("phone", _PHONE_RE, "[REDACTED:PHONE]"),
 )
 
@@ -1106,7 +1252,7 @@ def redact_secrets(text: str) -> tuple[str, dict[str, int]]:
 
 
 def redact_pii_text(text: str) -> tuple[str, dict[str, int]]:
-    """Scrub email addresses and phone numbers from text."""
+    """Scrub emails, credit cards, US SSNs, ABA routing numbers, bank accounts, and phone numbers."""
     counts: dict[str, int] = {}
     out = text
     for label, pattern, replacement in _PII_RULES:

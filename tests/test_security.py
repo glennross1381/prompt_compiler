@@ -401,6 +401,287 @@ class Tier1GateTests(unittest.TestCase):
         res_sha = sanitize_untrusted_text(sha256_prompt, strict=True)
         self.assertEqual(res_sha.injection_findings, [])
 
+    def test_financial_and_ssn_pii_redaction_and_guards(self) -> None:
+        # Build synthetic test values dynamically so no static card/SSN literals appear.
+        visa13 = "4222" + ("2" * 9)
+        amex_sp = " ".join(("3782", "822463", "10005"))
+        amex_hy = "-".join(("3782", "822463", "10005"))
+        visa16_hy = "-".join(("4111", "1111", "1111", "1111"))
+        visa16_sp = " ".join(["4242"] * 4)
+        visa16_raw = "".join(["4242"] * 4)
+        visa19_parts = ("4539", "1488", "0343", "6467", "883")
+        visa19_raw = "".join(visa19_parts)
+        visa19_sp = " ".join(visa19_parts)
+        visa19_hy = "-".join(visa19_parts)
+        visa16_bad = "-".join(("4242", "4242", "4242", "4243"))
+        zeros16 = " ".join(["0000"] * 4)
+        aba_ny = "0210" + "00021"
+        aba_bos = "0110" + "00015"
+        aba_ca = "1210" + "00358"
+        aba_21 = "2110" + "70175"
+        aba_80 = "8000" + "00006"
+        aba_syn = "1234" + "56789"
+        aba_bad_prefix = "9910" + "00024"
+        ssn_ok = "-".join(("123", "45", "6789"))
+        ssn_ok2 = "-".join(("078", "05", "1120"))
+        ssn_lo = "-".join(("001", "01", "0001"))
+        ssn_hi = "-".join(("899", "99", "9999"))
+
+        # Credit card positives (13-19 digits, contiguous, spaced, hyphenated, trailing period, CVV).
+        for sample in (
+            f"card {visa13}",
+            f"amex {amex_sp}",
+            f"amex {amex_hy}",
+            f"visa {visa16_hy}.",
+            f"pay {visa16_sp}",
+            f"raw={visa16_raw}",
+            f"long {visa19_raw}",
+            f"long {visa19_sp}",
+            f"long {visa19_hy}",
+            f"id 99 {visa16_sp}",
+        ):
+            res = sanitize_untrusted_text(sample)
+            self.assertIn("[REDACTED:CREDIT_CARD]", res.sanitized_text, f"Missed CC in: {sample!r}")
+            self.assertEqual(res.redaction_counts.get("credit_card"), 1, f"Bad CC count for: {sample!r}")
+        cvv_res = sanitize_untrusted_text(f"card {visa16_sp} 123")
+        self.assertEqual(cvv_res.sanitized_text, "card [REDACTED:CREDIT_CARD] 123")
+        self.assertEqual(sanitize_untrusted_text(f"visa {visa16_hy}.").sanitized_text, "visa [REDACTED:CREDIT_CARD].")
+        self.assertEqual(sanitize_untrusted_text(f"id 99 {visa16_sp}").sanitized_text, "id 99 [REDACTED:CREDIT_CARD]")
+
+        # Credit card false-positive guards.
+        for benign in (
+            f"bad luhn {visa16_bad}",
+            f"mask {zeros16}",
+            f"hex a{visa16_raw}",
+            f"hex {visa16_raw}f",
+            f"sha {visa16_raw}dead",
+            "uuid 550e8400-e29b-41d4-a716-446655440000",
+            f"too long {visa16_hy}-1111",
+            f"too long {visa16_raw}1234",
+            "epoch 1735135908127",
+            "ts 20261225141146",
+            "tsms 20261225141148127",
+            "iso 2026-12-25 14:11:48",
+            f"ver 1.{visa16_raw}",
+            f"flt {visa16_raw}.12",
+        ):
+            res = sanitize_untrusted_text(benign)
+            self.assertEqual(res.redaction_counts.get("credit_card", 0), 0, f"CC false positive on: {benign!r}")
+            self.assertEqual(res.sanitized_text, benign)
+
+        # US ABA routing number positives (labeled incl. invalid checksum + standalone valid ABA).
+        labeled_routing = (
+            f"routing {aba_syn}",
+            f"routing #{aba_syn}",
+            f"routing #: {aba_syn}",
+            f"routing number: {aba_syn}",
+            f"routing_number={aba_syn}",
+            f"routing={aba_ny}",
+            f"ABA: {aba_ny}",
+            f"ABA # {aba_syn}",
+            f"RTN: {aba_syn}",
+            "routing: 021-000-021",
+            f'{{"routing_number": "{aba_syn}"}}',
+        )
+        for sample in labeled_routing:
+            res = sanitize_untrusted_text(sample)
+            self.assertIn("[REDACTED:ROUTING_NUMBER]", res.sanitized_text, f"Missed labeled routing: {sample!r}")
+            self.assertEqual(res.redaction_counts.get("routing_number"), 1)
+
+        for sample in (
+            f"wire {aba_ny}",
+            f"fed {aba_bos}",
+            f"ca {aba_ca}",
+            f"thrift {aba_21}",
+            f"tc {aba_80}",
+            f"use {aba_ny}.",
+        ):
+            res = sanitize_untrusted_text(sample)
+            self.assertIn("[REDACTED:ROUTING_NUMBER]", res.sanitized_text, f"Missed standalone ABA: {sample!r}")
+            self.assertEqual(res.redaction_counts.get("routing_number"), 1)
+
+        # Routing false-positive guards.
+        for benign in (
+            f"plain {aba_syn}",
+            f"bad prefix {aba_bad_prefix}",
+            "zeros 000000000",
+            "phone (202) 555-0199",
+            "zip 02110-1301",
+            "date 2026-12-25",
+            "compact 20261225",
+            f"hex a{aba_ny}b",
+            f"sha deadbeef{aba_ny}",
+            f"long {aba_ny}9",
+            f"long 1{aba_ny}",
+            f"routing: {aba_syn}0",
+            f"routing: {aba_syn}:8080",
+            f"routing_id = {aba_syn}",
+            f"return {aba_syn}",
+            f"ver 1.{aba_ny}",
+            f"dash {aba_ny}-99",
+        ):
+            res = sanitize_untrusted_text(benign)
+            self.assertEqual(res.redaction_counts.get("routing_number", 0), 0, f"Routing FP on: {benign!r}")
+
+        # Bank account positives (4-17 digits, contextual labels, single internal space/hyphen).
+        acct17 = "12345678901234567"
+        account_samples = (
+            "bank account 1234567890",
+            "bank account: 12-3456-7890",
+            "bank account # 4821",
+            "checking account 123456789",
+            "savings account: 9876543210",
+            f"account number: {acct17}",
+            "account no. 123 456 7890",
+            "account #123456",
+            "acct number: 12345678",
+            "acct no. 12345678",
+            "acct # 12345678",
+            "account: 1234567890",
+            "account=1234567890",
+            "acct: 987654",
+            "checking: 4821",
+            "savings: 1234-5678",
+            '{"account_number": "1234567890"}',
+        )
+        for sample in account_samples:
+            res = sanitize_untrusted_text(sample)
+            self.assertIn("[REDACTED:BANK_ACCOUNT]", res.sanitized_text, f"Missed bank account: {sample!r}")
+            self.assertEqual(res.redaction_counts.get("bank_account"), 1)
+
+        # Bank account false-positive guards.
+        for benign in (
+            "order # 123456",
+            "ticket # 123456",
+            "account_id = 123456",
+            "account_id: 123456",
+            'account = os.getenv("ACCT")',
+            "account: self.acct",
+            "account=placeholder",
+            "account: 2026-12-25",
+            "account: 12-25-2026",
+            "account: 2026-12-25 14:30:00",
+            "checking: 12:30",
+            "checking: 1234.56",
+            "savings: 5000.00",
+            "account: 123",
+            "account: 123456789012345678",
+            "checking my 2025 taxes",
+        ):
+            res = sanitize_untrusted_text(benign)
+            self.assertEqual(res.redaction_counts.get("bank_account", 0), 0, f"Account FP on: {benign!r}")
+
+        # US SSN positives and invalid-range/boundary guards.
+        for sample in (f"SSN: {ssn_ok}.", ssn_ok2, ssn_lo, ssn_hi):
+            res = sanitize_untrusted_text(sample)
+            self.assertIn("[REDACTED:SSN]", res.sanitized_text, f"Missed SSN: {sample!r}")
+            self.assertEqual(res.redaction_counts.get("ssn"), 1)
+
+        for benign in (
+            "-".join(("000", "12", "3456")),
+            "-".join(("666", "12", "3456")),
+            "-".join(("900", "12", "3456")),
+            "-".join(("999", "99", "9999")),
+            "-".join(("123", "00", "6789")),
+            "-".join(("123", "45", "0000")),
+            f"foo-{ssn_ok}",
+            f"{ssn_ok}-01",
+            f"{ssn_ok}a",
+        ):
+            res = sanitize_untrusted_text(benign)
+            self.assertEqual(res.redaction_counts.get("ssn", 0), 0, f"SSN FP on: {benign!r}")
+            self.assertEqual(res.sanitized_text, benign)
+
+    def test_financial_pii_ordering_downstream_and_redos(self) -> None:
+        visa16_hy = "-".join(("4111", "1111", "1111", "1111"))
+        aba_ny = "0210" + "00021"
+        aba_syn = "1234" + "56789"
+        ssn_ok = "-".join(("123", "45", "6789"))
+
+        # Ordering guarantees against _PHONE_RE, standalone ABA, CC, and _EMAIL_RE.
+        self.assertEqual(
+            sanitize_untrusted_text("account number: 123-456-7890").sanitized_text,
+            "account number: [REDACTED:BANK_ACCOUNT]",
+        )
+        self.assertEqual(
+            sanitize_untrusted_text(f"checking account: {aba_ny}").sanitized_text,
+            "checking account: [REDACTED:BANK_ACCOUNT]",
+        )
+        self.assertEqual(
+            sanitize_untrusted_text(f"account number: {visa16_hy}").sanitized_text,
+            "account number: [REDACTED:CREDIT_CARD]",
+        )
+        self.assertEqual(
+            sanitize_untrusted_text(f"{aba_ny}@example.com").sanitized_text,
+            "[REDACTED:EMAIL]",
+        )
+
+        # Mixed payload counts, redact_pii=False toggle, and second-pass idempotency.
+        mixed = (
+            f"Email alice@example.com, phone (202) 555-0199, card {visa16_hy}, "
+            f"SSN {ssn_ok}, routing {aba_syn}, bank {aba_ny}, acct # 9876543210."
+        )
+        res = sanitize_untrusted_text(mixed)
+        self.assertEqual(
+            res.redaction_counts,
+            {
+                "email": 1,
+                "credit_card": 1,
+                "ssn": 1,
+                "routing_number": 2,
+                "bank_account": 1,
+                "phone": 1,
+            },
+        )
+        res_second = sanitize_untrusted_text(res.sanitized_text)
+        self.assertEqual(res_second.total_redactions, 0)
+        self.assertEqual(res_second.sanitized_text, res.sanitized_text)
+
+        off = sanitize_untrusted_text(mixed, redact_pii=False)
+        self.assertEqual(off.total_redactions, 0)
+        self.assertEqual(off.sanitized_text, mixed)
+
+        # Downstream scrubbing in Tier 3 verifier excerpts and audit logger.
+        ver = verify_model_output(
+            f"DROP TABLE t; -- card {visa16_hy} ssn {ssn_ok} routing {aba_ny} account: 9876543210"
+        )
+        self.assertFalse(ver.safe)
+        for finding in ver.findings:
+            for raw_val in (visa16_hy, ssn_ok, aba_ny, "9876543210"):
+                self.assertNotIn(raw_val, finding.excerpt)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            audit_file = Path(tmp) / "fin_audit.jsonl"
+            cfg = {"security": {"audit_log_enabled": True, "audit_log_path": str(audit_file)}}
+            self.assertTrue(
+                record_security_event(
+                    "compile",
+                    {"note": f"{visa16_hy} {ssn_ok} routing={aba_ny} account: 9876543210"},
+                    cfg,
+                )
+            )
+            log_text = audit_file.read_text(encoding="utf-8")
+            for raw_val in (visa16_hy, ssn_ok, aba_ny, "9876543210"):
+                self.assertNotIn(raw_val, log_text)
+            for marker in (
+                "[REDACTED:CREDIT_CARD]",
+                "[REDACTED:SSN]",
+                "[REDACTED:ROUTING_NUMBER]",
+                "[REDACTED:BANK_ACCOUNT]",
+            ):
+                self.assertIn(marker, log_text)
+
+        # Linear-time ReDoS check on adversarial digit/separator/label payloads.
+        for payload in (
+            "1-" * 10000,
+            "9" * 20000,
+            "account: " + ("1-" * 5000),
+            "routing: " + ("1" * 10000),
+        ):
+            started = time.perf_counter()
+            sanitize_untrusted_text(payload, strict=False)
+            self.assertLess(time.perf_counter() - started, 0.75)
+
 
 class Tier2IsolationAndTriageTests(unittest.TestCase):
     def setUp(self) -> None:

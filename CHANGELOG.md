@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Tier 1 financial and SSN PII redaction in `prompt_compiler/tier1_regex.py` (gated by `redact_pii`, inherited by `audit.py` and `tier3_verifier.py` excerpts): Luhn-validated credit cards (`[REDACTED:CREDIT_CARD]`), US SSNs (`[REDACTED:SSN]`), labeled and ABA-validated US routing numbers (`[REDACTED:ROUTING_NUMBER]`), and labeled bank account numbers (`[REDACTED:BANK_ACCOUNT]`), plus regression, false-positive, ordering, and ReDoS tests in `tests/test_security.py`.
 - Sanitized Prompt Compiler Studio screenshot embedded in `README.md` (`docs/studio-screenshot.png`).
 - Live GitHub Actions CI status badge in `README.md`.
 - `pyproject.toml`, `CHANGELOG.md`, and `CONTRIBUTING.md`.
@@ -14,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - Bumped GitHub Actions to `actions/checkout@v7.0.1` and `actions/setup-python@v7.1.0` and skipped binary image extensions in the UTF-8 hygiene check.
 - Generalized optional multi-device sync wording in `README.md` and `ROADMAP.md`.
-- Fixed the automated test count in `ROADMAP.md` (81 tests: `test_ui_server.py` has 16).
+- Updated the automated test count in `README.md`, `ARCHITECTURE.md`, and `ROADMAP.md` (83 tests: `test_compiler.py`: 34, `test_security.py`: 33, `test_ui_server.py`: 16).
 
 ## [1.0.0] - 2026-12-24
 
