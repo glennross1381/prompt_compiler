@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .audit import record_security_event
-from .clipboard import get_clipboard, set_clipboard
+from .clipboard import get_clipboard, get_clipboard_html, set_clipboard
 from .compiler import compile_prompt, is_already_compiled
 from .config import load_config
 from .notify import beep_feedback, notify_desktop
@@ -218,6 +218,8 @@ class DaemonState:
                     beep_feedback(True)
                 return
 
+            clip_html = get_clipboard_html()
+
             try:
                 result = compile_prompt(
                     raw_text=raw,
@@ -226,6 +228,7 @@ class DaemonState:
                     clipboard_text=raw,
                     backend=backend_now,
                     cfg=self.cfg,
+                    clipboard_html=clip_html or None,
                 )
                 set_clipboard(result.xml)
                 redacted_total = sum(result.redaction_counts.values())

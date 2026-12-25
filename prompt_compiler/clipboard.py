@@ -6,6 +6,7 @@ import ctypes
 import ctypes.wintypes as wintypes
 import os
 import platform
+import re
 import shutil
 import subprocess
 import threading
@@ -13,7 +14,10 @@ import time
 
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
+_MAX_HTML_CLIPBOARD_BYTES = 2 * 1024 * 1024
 _WIN_CLIP_LOCK = threading.Lock()
+_CF_HTML: int = 0
+_MACOS_HTML_HEX_RE = re.compile(r"data\s+HTML([0-9A-Fa-f]+)")
 
 if platform.system() == "Windows":
     _user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -31,6 +35,8 @@ if platform.system() == "Windows":
     _user32.GetClipboardData.restype = ctypes.c_void_p
     _user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
     _user32.SetClipboardData.restype = ctypes.c_void_p
+    _user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+    _user32.RegisterClipboardFormatW.restype = wintypes.UINT
 
     _kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
     _kernel32.GlobalAlloc.restype = ctypes.c_void_p
@@ -40,6 +46,10 @@ if platform.system() == "Windows":
     _kernel32.GlobalUnlock.restype = wintypes.BOOL
     _kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
     _kernel32.GlobalFree.restype = ctypes.c_void_p
+    _kernel32.GlobalSize.argtypes = [ctypes.c_void_p]
+    _kernel32.GlobalSize.restype = ctypes.c_size_t
+
+    _CF_HTML = int(_user32.RegisterClipboardFormatW("HTML Format"))
 
 
 def _win_open_clipboard_retry(retries: int = 5) -> bool:
@@ -70,6 +80,54 @@ def _win_get_clipboard() -> str:
                 _kernel32.GlobalUnlock(handle)
         finally:
             _user32.CloseClipboard()
+
+
+def _win_get_clipboard_html() -> str:
+    """Read UTF-8 CF_HTML ('HTML Format') payload from Win32 clipboard with zero subprocesses."""
+    global _CF_HTML
+    with _WIN_CLIP_LOCK:
+        if not _CF_HTML:
+            _CF_HTML = int(_user32.RegisterClipboardFormatW("HTML Format"))
+        if not _CF_HTML or not _user32.IsClipboardFormatAvailable(_CF_HTML):
+            return ""
+        if not _win_open_clipboard_retry():
+            return ""
+        try:
+            handle = _user32.GetClipboardData(_CF_HTML)
+            if not handle:
+                return ""
+            raw_size = int(_kernel32.GlobalSize(handle))
+            if raw_size <= 0:
+                return ""
+            read_size = min(raw_size, _MAX_HTML_CLIPBOARD_BYTES)
+            ptr = _kernel32.GlobalLock(handle)
+            if not ptr:
+                return ""
+            try:
+                raw_bytes = ctypes.string_at(ptr, read_size)
+            finally:
+                _kernel32.GlobalUnlock(handle)
+            return raw_bytes.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        finally:
+            _user32.CloseClipboard()
+
+
+def _decode_macos_html_hex(output: str) -> str:
+    """Decode osascript '«data HTML...»' hex output into a UTF-8 HTML string."""
+    if not output:
+        return ""
+    match = _MACOS_HTML_HEX_RE.search(output)
+    if not match:
+        return ""
+    hex_payload = match.group(1)[: _MAX_HTML_CLIPBOARD_BYTES * 2]
+    if len(hex_payload) % 2 != 0:
+        hex_payload = hex_payload[:-1]
+    if not hex_payload:
+        return ""
+    try:
+        return bytes.fromhex(hex_payload).decode("utf-8", errors="replace")
+    except ValueError:
+        return ""
 
 
 def _win_set_clipboard(text: str) -> None:
@@ -107,6 +165,7 @@ def _run_clip_cmd(
     input_text: str | None = None,
     *,
     allow_empty_error: bool = False,
+    timeout: float = 3.0,
 ) -> str:
     env = os.environ.copy()
     env.setdefault("LANG", "en_US.UTF-8")
@@ -118,7 +177,7 @@ def _run_clip_cmd(
         encoding="utf-8",
         errors="replace",
         env=env,
-        timeout=3.0,
+        timeout=timeout,
         check=False,
     )
     if proc.returncode != 0:
@@ -157,6 +216,44 @@ def get_clipboard() -> str:
     if shutil.which("xsel"):
         return _run_clip_cmd(["xsel", "--clipboard", "--output"], allow_empty_error=True)
     raise RuntimeError(f"Unsupported clipboard environment on {sys_name}.")
+
+
+def get_clipboard_html() -> str:
+    """Read rich HTML (CF_HTML / text/html) from the system clipboard, fail-safe to empty string."""
+    sys_name = platform.system()
+    try:
+        if sys_name == "Windows":
+            return _win_get_clipboard_html()
+        if sys_name == "Darwin":
+            proc = subprocess.run(
+                ["osascript", "-e", "the clipboard as \u00abclass HTML\u00bb"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=1.5,
+                check=False,
+            )
+            if proc.returncode != 0:
+                return ""
+            return _decode_macos_html_hex(proc.stdout)
+        if shutil.which("wl-paste"):
+            out = _run_clip_cmd(
+                ["wl-paste", "--no-newline", "--type", "text/html"],
+                allow_empty_error=True,
+                timeout=1.5,
+            )
+            return out[:_MAX_HTML_CLIPBOARD_BYTES]
+        if shutil.which("xclip"):
+            out = _run_clip_cmd(
+                ["xclip", "-selection", "clipboard", "-t", "text/html", "-o"],
+                allow_empty_error=True,
+                timeout=1.5,
+            )
+            return out[:_MAX_HTML_CLIPBOARD_BYTES]
+    except Exception:
+        return ""
+    return ""
 
 
 def set_clipboard(text: str) -> None:

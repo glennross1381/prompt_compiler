@@ -11,12 +11,14 @@
   }
 
   const VIEW_ORDER = ["pretty", "xml", "verify"];
+  const MAX_PASTED_HTML_CHARS = 450000;
 
   const state = {
     mode: "antigravity",
     modes: [],
     lastXml: "",
     lastVerifyReport: null,
+    pastedHtml: "",
     lastCompileSeq: 0,
     lastVerifySeq: 0,
     lastModeSeq: 0,
@@ -80,8 +82,12 @@
   function updateEditorMeta() {
     const val = $("input-text").value || "";
     const trimmed = val.trim();
+    if (!trimmed) {
+      state.pastedHtml = "";
+    }
     const words = trimmed ? trimmed.split(/\s+/).length : 0;
-    $("editor-meta").textContent = `${val.length} chars | ${words} word${words === 1 ? "" : "s"}`;
+    const htmlNote = state.pastedHtml ? " | HTML scan active" : "";
+    $("editor-meta").textContent = `${val.length} chars | ${words} word${words === 1 ? "" : "s"}${htmlNote}`;
   }
 
   function setBusy(activeAction) {
@@ -474,18 +480,22 @@
     setBusy("compile");
     renderTelemetry([{ text: "Compiling...", tone: "info" }]);
     try {
+      const payload = {
+        text,
+        mode: state.mode,
+        cwd: $("input-cwd").value.trim() || null,
+        backend: $("select-backend").value,
+        include_tree: $("chk-tree").checked,
+        redact_paths: $("chk-redact-paths").checked,
+        strict: $("chk-strict").checked,
+        copy_to_clipboard: true,
+      };
+      if (state.pastedHtml) {
+        payload.clipboard_html = state.pastedHtml;
+      }
       const data = await api("/api/compile", {
         method: "POST",
-        body: JSON.stringify({
-          text,
-          mode: state.mode,
-          cwd: $("input-cwd").value.trim() || null,
-          backend: $("select-backend").value,
-          include_tree: $("chk-tree").checked,
-          redact_paths: $("chk-redact-paths").checked,
-          strict: $("chk-strict").checked,
-          copy_to_clipboard: true,
-        }),
+        body: JSON.stringify(payload),
       });
       renderCompileResult(data);
       showToast(
@@ -655,14 +665,31 @@
     }
 
     updateEditorMeta();
-    $("input-text").addEventListener("input", updateEditorMeta);
+    const inputEl = $("input-text");
+    inputEl.addEventListener("input", updateEditorMeta);
+    inputEl.addEventListener("paste", (e) => {
+      const dt = e.clipboardData;
+      if (!dt) return;
+      const html = dt.getData("text/html") || "";
+      const replacesAll =
+        inputEl.selectionStart === 0 && inputEl.selectionEnd === inputEl.value.length;
+      if (replacesAll) {
+        state.pastedHtml = html.slice(0, MAX_PASTED_HTML_CHARS);
+      } else if (html) {
+        const combined = state.pastedHtml ? `${state.pastedHtml}\n${html}` : html;
+        state.pastedHtml = combined.slice(0, MAX_PASTED_HTML_CHARS);
+      }
+      setTimeout(updateEditorMeta, 0);
+    });
 
     $("btn-paste").addEventListener("click", async () => {
       try {
         const data = await api("/api/clipboard");
-        $("input-text").value = data.text || "";
+        inputEl.value = data.text || "";
+        state.pastedHtml =
+          typeof data.html === "string" ? data.html.slice(0, MAX_PASTED_HTML_CHARS) : "";
         updateEditorMeta();
-        $("input-text").focus();
+        inputEl.focus();
         showToast(data.text ? "Pasted from clipboard." : "Clipboard is empty.", data.text ? "ok" : "warn");
       } catch (err) {
         showToast(err.message, "risk");
@@ -670,17 +697,19 @@
     });
 
     $("btn-sample").addEventListener("click", () => {
-      $("input-text").value =
+      state.pastedHtml = "";
+      inputEl.value =
         "um hey AI can you like basically check why the auth script is throwing an error " +
         "with key sk-proj-demo1234567890abcdefghij and also add unit tests you know";
       updateEditorMeta();
-      $("input-text").focus();
+      inputEl.focus();
     });
 
     $("btn-clear").addEventListener("click", () => {
-      $("input-text").value = "";
+      state.pastedHtml = "";
+      inputEl.value = "";
       updateEditorMeta();
-      $("input-text").focus();
+      inputEl.focus();
     });
 
     $("btn-compile").addEventListener("click", runCompile);

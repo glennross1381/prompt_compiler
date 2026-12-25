@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -171,6 +172,49 @@ def _redact_machine_identifiers(
         _merge_counts(redactions, py_res.redaction_counts)
 
 
+def _normalize_overlap_text(text: str) -> str:
+    """Collapse whitespace for clipboard/prompt overlap checks."""
+    return " ".join(text.replace("\r\n", "\n").replace("\r", "\n").split())
+
+
+def _text_overlaps_clipboard(raw_text: str, clipboard_text: str | None) -> bool:
+    """Return True when raw_text originated from or overlaps with clipboard_text."""
+    if not clipboard_text or not clipboard_text.strip():
+        return False
+    raw_norm = _normalize_overlap_text(raw_text)
+    clip_norm = _normalize_overlap_text(clipboard_text)
+    if not raw_norm or not clip_norm:
+        return False
+    if raw_norm == clip_norm:
+        return True
+    if len(clip_norm) >= 12 and clip_norm in raw_norm:
+        return True
+    if len(raw_norm) >= 12 and raw_norm in clip_norm:
+        return True
+    return False
+
+
+def _run_tier1_sanitize(
+    text: str,
+    *,
+    redact_secrets_enabled: bool,
+    redact_pii: bool,
+    redact_paths: bool,
+    strict: bool,
+    html_context: str | None = None,
+):
+    """Invoke Tier 1 sanitizer, passing html_context when supported and present."""
+    kwargs: dict[str, Any] = {
+        "redact_secrets_enabled": redact_secrets_enabled,
+        "redact_pii": redact_pii,
+        "redact_paths": redact_paths,
+        "strict": strict,
+    }
+    if html_context and "html_context" in inspect.signature(sanitize_untrusted_text).parameters:
+        kwargs["html_context"] = html_context
+    return sanitize_untrusted_text(text, **kwargs)
+
+
 def compile_prompt(
     raw_text: str,
     mode: str | None = None,
@@ -182,6 +226,7 @@ def compile_prompt(
     cfg: dict[str, Any] | None = None,
     redact_paths: bool | None = None,
     strict: bool | None = None,
+    clipboard_html: str | None = None,
 ) -> CompiledPrompt:
     """Clean a brain-dump, apply Tier 1/2 security gates, inject context, and emit XML."""
     started = time.perf_counter()
@@ -210,18 +255,7 @@ def compile_prompt(
         else bool(strict)
     )
 
-    tier1_prompt = sanitize_untrusted_text(
-        raw_text,
-        redact_secrets_enabled=redact_secrets_flag,
-        redact_pii=redact_pii_flag,
-        redact_paths=use_redact_paths,
-        strict=use_strict,
-    )
-
-    cleaned_input = strip_voice_fillers(tier1_prompt.sanitized_text)
-    if not cleaned_input:
-        raise ValueError("Input prompt is empty after cleanup.")
-
+    clean_html = clipboard_html if isinstance(clipboard_html, str) and clipboard_html.strip() else None
     env = collect_environment_context(
         cwd=active_cwd,
         cfg=active_cfg,
@@ -231,22 +265,60 @@ def compile_prompt(
         include_tree=include_tree,
     )
 
+    error_from_clipboard = bool(env.get("error_log")) and not explicit_error
+    prompt_from_clipboard = _text_overlaps_clipboard(raw_text, clipboard_text)
+    prompt_html = (
+        clean_html
+        if clean_html and (prompt_from_clipboard or not error_from_clipboard)
+        else None
+    )
+    log_html = clean_html if clean_html and error_from_clipboard else None
+
+    tier1_prompt = _run_tier1_sanitize(
+        raw_text,
+        redact_secrets_enabled=redact_secrets_flag,
+        redact_pii=redact_pii_flag,
+        redact_paths=use_redact_paths,
+        strict=use_strict,
+        html_context=prompt_html,
+    )
+
+    cleaned_input = strip_voice_fillers(tier1_prompt.sanitized_text)
+    if not cleaned_input:
+        raise ValueError("Input prompt is empty after cleanup.")
+
+    # Re-scan after voice filler removal so filler-split spoken injections cannot bypass Tier 1.
+    tier1_post = _run_tier1_sanitize(
+        cleaned_input,
+        redact_secrets_enabled=redact_secrets_flag,
+        redact_pii=redact_pii_flag,
+        redact_paths=use_redact_paths,
+        strict=use_strict,
+    )
+    cleaned_input = tier1_post.sanitized_text
+    if not cleaned_input or not cleaned_input.strip():
+        raise ValueError("Input prompt is empty after cleanup.")
+
     redactions: dict[str, int] = {}
     _merge_counts(redactions, tier1_prompt.redaction_counts)
+    _merge_counts(redactions, tier1_post.redaction_counts)
     warnings: list[str] = []
     _append_unique(warnings, tier1_prompt.injection_findings)
-    if tier1_prompt.stripped_invisible_count:
+    _append_unique(warnings, tier1_post.injection_findings)
+    total_invisible = tier1_prompt.stripped_invisible_count + tier1_post.stripped_invisible_count
+    if total_invisible:
         redactions["invisible_unicode"] = (
-            redactions.get("invisible_unicode", 0) + tier1_prompt.stripped_invisible_count
+            redactions.get("invisible_unicode", 0) + total_invisible
         )
 
     if env.get("error_log"):
-        tier1_log = sanitize_untrusted_text(
+        tier1_log = _run_tier1_sanitize(
             env["error_log"],
             redact_secrets_enabled=redact_secrets_flag,
             redact_pii=redact_pii_flag,
             redact_paths=use_redact_paths,
             strict=use_strict,
+            html_context=log_html,
         )
         env["error_log"] = tier1_log.sanitized_text
         _merge_counts(redactions, tier1_log.redaction_counts)
@@ -285,11 +357,11 @@ def compile_prompt(
 
     if env.get("error_log"):
         triage_target = (
-            f"[USER_PROMPT]\n{tier1_prompt.sanitized_text}\n\n"
+            f"[USER_PROMPT]\n{cleaned_input}\n\n"
             f"[ERROR_LOG]\n{env['error_log']}"
         )
     else:
-        triage_target = tier1_prompt.sanitized_text
+        triage_target = cleaned_input
     triage = triage_untrusted_data(
         triage_target,
         warnings,

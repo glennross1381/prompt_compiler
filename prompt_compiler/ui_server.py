@@ -26,10 +26,10 @@ from typing import Any
 
 from .audit import record_security_event
 from .cleaner import extract_xml_tag
-from .clipboard import get_clipboard, set_clipboard
+from .clipboard import get_clipboard, get_clipboard_html, set_clipboard
 from .compiler import compile_prompt
 from .config import PROJECT_ROOT, load_config
-from .env_context import detect_installed_tools, detect_machine_profile
+from .env_context import detect_installed_tools, detect_machine_profile, looks_like_error_log
 from .hotkey_daemon import DaemonState, HotkeyHandle, start_hotkey_background
 from .llm_backend import (
     get_lan_bearer_token,
@@ -45,6 +45,7 @@ ASSETS_DIR = Path(__file__).resolve().parent / "ui_assets"
 SESSION_FILE = PROJECT_ROOT / "logs" / "ui_session.json"
 DEFAULT_UI_PORT = 47821
 MAX_JSON_BODY_BYTES = 2_000_000
+MAX_CLIPBOARD_HTML_CHARS = 500_000
 SESSION_COOKIE_NAME = "pc_session"
 VALID_BACKENDS = frozenset({"auto", "lmstudio", "ollama", "lan", "deterministic"})
 
@@ -637,7 +638,13 @@ def _make_handler(app: StudioAppState, server_port: int) -> type[BaseHTTPRequest
                 except Exception as exc:
                     self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
                     return
-                self._send_json(HTTPStatus.OK, {"text": text})
+                try:
+                    html_text = get_clipboard_html() or ""
+                except Exception:
+                    html_text = ""
+                if len(html_text) > MAX_CLIPBOARD_HTML_CHARS:
+                    html_text = html_text[:MAX_CLIPBOARD_HTML_CHARS]
+                self._send_json(HTTPStatus.OK, {"text": text, "html": html_text})
                 return
 
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown API endpoint."})
@@ -769,10 +776,39 @@ def _make_handler(app: StudioAppState, server_port: int) -> type[BaseHTTPRequest
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Field 'strict' must be a boolean."})
                     return
 
+                clipboard_html_val = body.get("clipboard_html")
+                if clipboard_html_val is not None and not isinstance(clipboard_html_val, str):
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "Field 'clipboard_html' must be a string."},
+                    )
+                    return
+                clipboard_html: str | None = None
+                if isinstance(clipboard_html_val, str):
+                    if len(clipboard_html_val) > MAX_CLIPBOARD_HTML_CHARS:
+                        self._send_json(
+                            HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                            {"error": "Field 'clipboard_html' is too large."},
+                        )
+                        return
+                    if clipboard_html_val.strip():
+                        clipboard_html = clipboard_html_val
+
                 try:
                     clip_text = get_clipboard()
                 except Exception:
                     clip_text = ""
+
+                if clipboard_html is None and clip_text.strip():
+                    raw_norm = raw_text.strip()
+                    clip_norm = clip_text.strip()
+                    if raw_norm == clip_norm or clip_norm in raw_norm or looks_like_error_log(clip_text):
+                        try:
+                            live_html = get_clipboard_html() or ""
+                        except Exception:
+                            live_html = ""
+                        if live_html.strip():
+                            clipboard_html = live_html[:MAX_CLIPBOARD_HTML_CHARS]
 
                 try:
                     result = compile_prompt(
@@ -780,6 +816,7 @@ def _make_handler(app: StudioAppState, server_port: int) -> type[BaseHTTPRequest
                         mode=target_mode,
                         cwd=target_cwd,
                         clipboard_text=clip_text,
+                        clipboard_html=clipboard_html,
                         backend=target_backend,
                         include_tree=bool(body.get("include_tree", True)),
                         cfg=app.cfg,

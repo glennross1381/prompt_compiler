@@ -18,6 +18,7 @@ _RISK_RANK = {"none": 0, "low": 1, "medium": 2, "high": 3}
 _HIGH_RISK_TIER1_RULES = frozenset(
     {
         "instruction_override",
+        "multilingual_injection_override",
         "role_hijack",
         "sensitive_exfil_probe",
         "verdict_spoof_attempt",
@@ -26,6 +27,9 @@ _HIGH_RISK_TIER1_RULES = frozenset(
         "template_delimiter_spoof",
         "encoded_injection_probe",
         "unicode_tag_smuggling",
+        "hidden_pinpoint_text",
+        "hidden_camouflaged_text",
+        "hidden_css_text",
     }
 )
 

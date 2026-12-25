@@ -39,6 +39,20 @@ _SINGLE_RE = re.compile(
     r"(?:^|(?<=[\s,;.!?]))(?:" + "|".join(_SINGLE_FILLERS) + r")(?=$|[\s,;.!?])",
     re.IGNORECASE,
 )
+_ANY_FILLER_CORE = "(?:" + "|".join(_PHRASE_FILLERS + _SINGLE_FILLERS) + ")"
+# Remove parenthetical comma-wrapped fillers (", um,", ", uh, basically,") cleanly without leaving stray commas.
+_PAREN_FILLER_RE = re.compile(
+    rf",[ \t]*{_ANY_FILLER_CORE}(?:[ \t]*,?[ \t]*{_ANY_FILLER_CORE})*[ \t]*,",
+    re.IGNORECASE,
+)
+_LEFT_COMMA_FILLER_RE = re.compile(
+    rf",[ \t]+{_ANY_FILLER_CORE}(?=[ \t]+[a-zA-Z0-9`])",
+    re.IGNORECASE,
+)
+_RIGHT_COMMA_FILLER_RE = re.compile(
+    rf"(?<=[a-zA-Z0-9])[ \t]+{_ANY_FILLER_CORE},(?=[ \t]+[a-zA-Z0-9`])",
+    re.IGNORECASE,
+)
 # Only strip standalone conversational "like" surrounded by commas, hesitation cues, or before an imperative verb.
 _HESITATION_LIKE_RE = re.compile(
     r"(?:,\s*like\s*,|\b(?:so|and|but|well|you)\s+like[\s,]+(?=[a-z0-9])|"
@@ -68,11 +82,14 @@ def _apply_outside_code(text: str, transform) -> str:
 
 def _clean_prose_chunk(chunk: str) -> str:
     """Strip dictation fillers and redundant whitespace from a prose segment."""
-    cleaned = _PHRASE_RE.sub("", chunk)
+    cleaned = _PAREN_FILLER_RE.sub(" ", chunk)
+    cleaned = _LEFT_COMMA_FILLER_RE.sub(" ", cleaned)
+    cleaned = _RIGHT_COMMA_FILLER_RE.sub(" ", cleaned)
+    cleaned = _PHRASE_RE.sub("", cleaned)
     cleaned = _SINGLE_RE.sub("", cleaned)
     cleaned = _HESITATION_LIKE_RE.sub(
         lambda m: (
-            ", "
+            " "
             if m.group(0).startswith(",")
             else ("" if m.group(0).lower().startswith("like") else m.group(0).split()[0] + " ")
         ),

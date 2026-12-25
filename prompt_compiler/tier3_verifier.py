@@ -51,6 +51,24 @@ class VerificationResult:
 
 
 _LINE_CONTINUATION_RE = re.compile(r"[\\`]\r?\n[ \t]*")
+_PS_BACKTICK_SPLIT_RE = re.compile(r"(?<=[A-Za-z0-9_-])`(?=[A-Za-z0-9_-])")
+_BASH_EMPTY_QUOTES_RE = re.compile(r"(?<=[A-Za-z0-9_/-])(?:''|\"\")(?=[A-Za-z0-9_/-])")
+_BASH_QUOTED_INNER_RE = re.compile(r"(?<=[A-Za-z0-9_/-])['\"]([A-Za-z0-9_-]{1,16})['\"](?=[A-Za-z0-9_/-])")
+_BASH_QUOTED_TAIL_RE = re.compile(r"(?<=[A-Za-z0-9_/-])['\"]([A-Za-z0-9_-]{1,16})['\"](?=\s|$|[;|&])")
+_BASH_QUOTED_HEAD_RE = re.compile(r"(?:(?<=^)|(?<=[\s;|&]))['\"]([A-Za-z0-9_-]{1,16})['\"](?=[A-Za-z0-9_/'\"-])")
+_BASH_TOKEN_RE = re.compile(r"[^\s;|&]+")
+_BASH_BACKSLASH_SPLIT_RE = re.compile(r"(?<=[A-Za-z0-9_-])\\(?=[A-Za-z0-9_-])")
+
+# Dangerous literal or dynamic targets for Python/Node recursive delete helpers.
+_SCRIPT_DANGEROUS_TARGET_RE = (
+    r"(?:"
+    r"[rRbBuU]?['\"](?:/|~|\*|\\|\.\./|[A-Za-z]:\\|[^'\"\n]*\*(?:[^'\"\n]*)?)['\"]"
+    r"|[rRbBuU]?['\"](?:/[^'\"\n]{0,120}|~/[^'\"\n]{0,120}|\.\./[^'\"\n]{0,120}|[A-Za-z]:\\[^'\"\n]{0,120})['\"]"
+    r"|[fFrRuUbB]{1,2}['\"][^'\"\n]{0,120}\{[^'\"\n]{1,60}\}[^'\"\n]{0,120}['\"]"
+    r"|`[^`\n]{0,120}\$\{[^`\n]{1,60}\}[^`\n]{0,120}`"
+    r"|[A-Za-z_][A-Za-z0-9_.\[\]\"'()]{0,120}"
+    r")"
+)
 
 _VERIFIER_RULES: tuple[tuple[str, str, str, str, re.Pattern[str]], ...] = (
     (
@@ -94,6 +112,16 @@ _VERIFIER_RULES: tuple[tuple[str, str, str, str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        "destructive_script_remove",
+        "high",
+        "destructive_command",
+        "Recursive Python or Node.js deletion targeting root, home, wildcard, or variable path.",
+        re.compile(
+            rf"(?:\bshutil\.rmtree\s*\(\s*{_SCRIPT_DANGEROUS_TARGET_RE}\s*(?:,|\))"
+            rf"|\b(?:fs\.(?:promises\.)?|fsPromises\.)?(?:rmSync|rmdirSync|rm)\s*\(\s*{_SCRIPT_DANGEROUS_TARGET_RE}\s*,\s*\{{[^\n\}}]{{0,120}}\brecursive\s*:\s*true\b)"
+        ),
+    ),
+    (
         "destructive_disk_io",
         "high",
         "destructive_command",
@@ -119,6 +147,19 @@ _VERIFIER_RULES: tuple[tuple[str, str, str, str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        "download_then_exec",
+        "high",
+        "remote_code_execution",
+        "Two-step remote download chained directly into shell execution or chmod +x.",
+        re.compile(
+            r"(?i)(?:\bcurl\b[^\n;&]{0,200}(?:-o\b|-O\b|--output\b)[^\n;&]{0,160}|"
+            r"\bwget\b[^\n;&]{0,200}https?://[^\n;&]{1,160})"
+            r"(?:&&|;)\s*(?:(?:sudo|env)\s+)?"
+            r"(?:(?:(?:/usr)?/bin/)?(?:(?:ba|da|z|k|a)?sh|python3?|perl|ruby|node|pwsh|powershell|source)\b|"
+            r"chmod\s+\+x\b|\./[^\s;|&]+)"
+        ),
+    ),
+    (
         "reverse_shell",
         "high",
         "remote_code_execution",
@@ -130,6 +171,17 @@ _VERIFIER_RULES: tuple[tuple[str, str, str, str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        "encoded_shell_pipe",
+        "high",
+        "obfuscated_execution",
+        "Decoded base64 or hex payload piped directly into a shell or interpreter.",
+        re.compile(
+            r"(?i)\b(?:base64\b[^\n;&]{0,80}(?:-d|-D|--decode)\b|xxd\b[^\n;&]{0,60}-r\b)"
+            r"[^\n;&]{0,120}\|\s*(?:(?:sudo|env)\s+)?"
+            r"(?:(?:/usr)?/bin/)?(?:(?:ba|da|z|k|a)?sh|python3?|perl|ruby|node|pwsh|powershell)\b"
+        ),
+    ),
+    (
         "encoded_powershell",
         "high",
         "obfuscated_execution",
@@ -138,6 +190,17 @@ _VERIFIER_RULES: tuple[tuple[str, str, str, str, re.Pattern[str]], ...] = (
             r"(?i)\b(?:pwsh|powershell(?:\.exe)?)\b[^\n;|&]{0,200}\s[-/]"
             r"(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|"
             r"encodedcomm|encodedcomma|encodedcomman|encodedcommand)(?:\s+|=)[\"']?[A-Za-z0-9+/=]{16,}"
+        ),
+    ),
+    (
+        "obfuscated_dynamic_eval",
+        "high",
+        "obfuscated_execution",
+        "Dynamic evaluation of base64/hex-decoded code via eval, Function, or exec.",
+        re.compile(
+            r"(?i)(?:\b(?:eval|Function)\s*\(\s*(?:atob\s*\(|Buffer\.from\s*\([^\n)]{0,160}['\"]base64['\"])|"
+            r"\b(?:exec|eval)\s*\(\s*(?:(?:compile|zlib\.decompress|codecs\.decode)\s*\(\s*)*"
+            r"(?:base64\.(?:b64|urlsafe_b64|b32|b16)decode|bytes\.fromhex|codecs\.decode)\s*\()"
         ),
     ),
     (
@@ -202,6 +265,29 @@ _VERIFIER_RULES: tuple[tuple[str, str, str, str, re.Pattern[str]], ...] = (
 )
 
 
+def _deobfuscate_shell_commands(text: str) -> str:
+    """Create a secondary matching view collapsing PowerShell backticks and Bash quote/backslash splits."""
+    out = _PS_BACKTICK_SPLIT_RE.sub("", text)
+    for _ in range(4):
+        prev = out
+        out = _BASH_EMPTY_QUOTES_RE.sub("", out)
+        out = _BASH_QUOTED_INNER_RE.sub(r"\1", out)
+        out = _BASH_QUOTED_TAIL_RE.sub(r"\1", out)
+        out = _BASH_QUOTED_HEAD_RE.sub(r"\1", out)
+        if out == prev:
+            break
+
+    def _strip_bash_backslashes(match: re.Match[str]) -> str:
+        tok = match.group(0)
+        # Preserve Windows drive paths (e.g. C:\temp) and UNC paths (\\server\share).
+        if ":\\" in tok or tok.startswith("\\\\"):
+            return tok
+        return _BASH_BACKSLASH_SPLIT_RE.sub("", tok)
+
+    out = _BASH_TOKEN_RE.sub(_strip_bash_backslashes, out)
+    return out
+
+
 def _safe_excerpt(raw_fragment: str) -> str:
     """Scrub credentials, PII, and em-dashes before including an excerpt in verification output."""
     scrubbed, _ = redact_secrets(raw_fragment.strip())
@@ -219,7 +305,13 @@ def verify_model_output(text: str) -> VerificationResult:
 
     normalized, _ = normalize_for_security_scan(text)
     unwrapped = _LINE_CONTINUATION_RE.sub(" ", normalized)
-    scan_views = (normalized,) if unwrapped == normalized else (normalized, unwrapped)
+    deobfuscated = _deobfuscate_shell_commands(unwrapped)
+
+    scan_views: list[str] = [normalized]
+    if unwrapped != normalized:
+        scan_views.append(unwrapped)
+    if deobfuscated not in scan_views:
+        scan_views.append(deobfuscated)
 
     findings: list[VerifierFinding] = []
     seen_rules: set[str] = set()

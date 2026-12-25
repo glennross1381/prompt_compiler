@@ -11,10 +11,10 @@ from pathlib import Path
 
 from . import __version__
 from .audit import record_security_event, resolve_audit_log_path
-from .clipboard import get_clipboard, set_clipboard
+from .clipboard import get_clipboard, get_clipboard_html, set_clipboard
 from .compiler import compile_prompt
 from .config import inspect_config_sources, load_config
-from .env_context import detect_installed_tools, detect_machine_profile
+from .env_context import detect_installed_tools, detect_machine_profile, looks_like_error_log
 from .hotkey_daemon import run_hotkey_daemon
 from .llm_backend import (
     get_lan_bearer_token,
@@ -132,6 +132,13 @@ def _cmd_compile(args: argparse.Namespace) -> int:
         print("Error: No input text provided (pass text, pipe stdin, or copy text to clipboard).", file=sys.stderr)
         return 1
 
+    text_from_args = bool(" ".join(args.text).strip())
+    used_clipboard_prompt = bool(args.clip or (not text_from_args and sys.stdin.isatty()))
+    uses_clipboard_error = bool(
+        not args.error and clip_text and clip_text.strip() and looks_like_error_log(clip_text)
+    )
+    clip_html = get_clipboard_html() if (used_clipboard_prompt or uses_clipboard_error) else ""
+
     if args.strict:
         strict_override: bool | None = True
     elif args.allow_warn:
@@ -151,6 +158,7 @@ def _cmd_compile(args: argparse.Namespace) -> int:
             cfg=cfg,
             redact_paths=True if args.redact_paths else None,
             strict=strict_override,
+            clipboard_html=clip_html or None,
         )
     except SecurityGateError as exc:
         print(f"Blocked by security gate: {exc}", file=sys.stderr)
