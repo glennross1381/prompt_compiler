@@ -232,8 +232,8 @@ def capture_directory_tree(
         return "(directory unavailable)"
 
     ignored = _DEFAULT_TREE_IGNORE if ignore is None else ignore
-    root_label = root.name or str(root)
-    lines: list[str] = [f"{root_label.rstrip('/\\')}/"]
+    root_label = (root.name or str(root)).rstrip("/\\")
+    lines: list[str] = [f"{root_label}/"]
     if max_depth <= 0 or max_entries <= 0:
         return "\n".join(lines)
 
