@@ -4,6 +4,23 @@ Cross-platform voice-dump compiler and 3-tier fail-safe AI security pipeline des
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full defense-in-depth architecture and OWASP LLM Top 10 threat model.
 
+## In Plain English
+
+**What is this?**  
+Think of `prompt_compiler` as a local "translator and safety filter" that sits on your computer between your rough notes and AI tools (ChatGPT, Claude, Gemini, or coding assistants). It runs completely on your own machine with no cloud account or subscription required.
+
+**What does it do?**
+- **Cleans up messy notes and voice dictation:** Removes filler words ("um", "like", "basically") and turns rough thoughts into clear, structured instructions so AI gives better answers on the first try.
+- **Protects your privacy before you hit send:** Automatically redacts accidentally pasted passwords, API keys, emails, and phone numbers, and blocks hidden trick instructions (prompt injections) buried in copied logs or web pages.
+- **Checks AI suggestions before you run them:** Scans commands or code an AI gives you and flags risky actions (like deleting folders, wiping databases, running untrusted web scripts, or echoing secrets) before you copy-paste them into a terminal.
+
+**What can it be used for?**
+- **Everyday voice-to-AI workflows:** Dictate a rough idea, hit one keyboard shortcut (or click one button in the desktop Studio app), and paste a polished prompt into any AI chat.
+- **Coding and debugging:** Share stack traces and project structure with AI coding assistants without leaking credentials or private folder details.
+- **School and research:** Keep coursework prompts consistent with rubric and APA formatting guidelines automatically.
+- **IT and computer troubleshooting:** Turn quick bench notes into safe, step-by-step repair checklists and verify terminal commands before running them on a machine.
+- **Privacy-first AI use:** Keep a lightweight local record of what was blocked or scrubbed without ever saving your actual prompts or passwords.
+
 ## Capabilities
 
 1. **Tier 1 Deterministic Ingress Gate (`tier1_regex.py`):** Deny-by-default (`security.injection_policy: "block"`). Strips zero-width, bidi, Unicode tag, and variation-selector smuggling characters, redacts leaked API keys, tokens, JWTs, private keys, Basic Auth/URL/DSN credentials, webhooks, and PII (emails/phones) with ReDoS-safe patterns, detects homoglyph and base64/URL/HTML-entity evasions, neutralizes XML/ChatML/Llama-3 structural breakouts, and blocks prompt-injection attempts before any model sees the text while allowing benign developer prompts and Python tracebacks cleanly. Supports opt-in `--redact-paths` (including host and interpreter path scrubbing) and `--allow-warn` for explicit per-invocation warn mode.
