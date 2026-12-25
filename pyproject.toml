@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prompt-compiler"
+version = "1.0.0"
+description = "Cross-platform context-aware prompt compiler, loopback Studio UI, and 3-tier AI security pipeline."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+keywords = [
+  "ai-security",
+  "prompt-injection",
+  "prompt-engineering",
+  "local-llm",
+  "llm-security",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = [
+  "pynput==1.8.2",
+  "six==1.17.0",
+]
+
+[project.scripts]
+prompt-compiler = "prompt_compiler.cli:main"
+
+[project.urls]
+Repository = "https://github.com/glennross1381/prompt_compiler"
+Issues = "https://github.com/glennross1381/prompt_compiler/issues"
+Security = "https://github.com/glennross1381/prompt_compiler/security/advisories/new"
+
+[tool.setuptools.packages.find]
+include = ["prompt_compiler*"]
+
+[tool.setuptools.package-data]
+prompt_compiler = ["ui_assets/*"]

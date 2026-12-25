@@ -8,7 +8,7 @@ Rule for every milestone: **build one small vertical slice, write adversarial te
 - [x] Initialize `git` (`main` branch) with `.gitignore` excluding `.venv/`, caches, `config.local.json`, and `logs/`.
 - [x] Document target system design and OWASP threat model in `ARCHITECTURE.md`.
 - [x] Confirm baseline suite passes (`python -m unittest discover -s tests -v`).
-- [x] Audited `prompt_compiler/env_context.py`, `README.md`, `tests/test_compiler.py`, and `tests/test_security.py` to remove hardcoded personal usernames and private workspace names before pushing publicly.
+- [x] Audited `prompt_compiler/env_context.py`, `README.md`, `tests/test_compiler.py`, and `tests/test_security.py` to enforce placeholder paths and public repository hygiene before publishing.
 
 ## Milestone 1: Tier 1 Deterministic Security Gate + Red-Team Tests
 - [x] Implement deterministic scrubber & heuristic gate (`prompt_compiler/tier1_regex.py`):

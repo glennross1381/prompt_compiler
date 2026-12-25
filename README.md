@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/glennross1381/prompt_compiler/actions/workflows/ci.yml/badge.svg)](https://github.com/glennross1381/prompt_compiler/actions/workflows/ci.yml)
 
-Cross-platform voice-dump compiler and 3-tier fail-safe AI security pipeline designed to run locally on Windows and macOS (and optionally sync via Syncthing) so multiple workstations share identical rules, security gates, modes, and local LLM failover routing.
+Cross-platform voice-dump compiler and 3-tier fail-safe AI security pipeline designed to run locally on Windows and macOS (and optionally sync across workstations with tools like Syncthing) so multiple machines share identical rules, security gates, modes, and local LLM failover routing.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full defense-in-depth architecture and OWASP LLM Top 10 threat model, and [SECURITY.md](SECURITY.md) for vulnerability reporting and security boundaries.
 
@@ -101,10 +101,9 @@ python -m unittest discover -s tests -v
 ```
 Runs the 81-test stdlib `unittest` suite covering core compiler/routing/CLI/egress/clipboard tests (`tests/test_compiler.py`, 34 tests), adversarial red-team security, visual-smuggling & audit tests (`tests/test_security.py`, 31 tests), and Studio UI server/CSRF/containment/HTML-paste/default-browser tests (`tests/test_ui_server.py`, 16 tests). Cross-platform GitHub Actions CI (`.github/workflows/ci.yml`) validates Ubuntu, Windows, and macOS on Python 3.10, 3.12, and 3.13 alongside syntax and public repository hygiene checks.
 
-## Syncthing & Per-Machine Overrides
+## Per-Machine Overrides & Optional Sync
 
-When stored inside a Syncthing-managed parent folder (detected by `.stfolder` or an existing `.stignore`), `setup_mac.sh` ensures `.venv`, `__pycache__`, `logs`, and `config.local.json` are excluded via `.stignore` at the parent sync root.
-On a secondary workstation (such as a laptop), create `config.local.json` if you want it to reach LM Studio running on a primary desktop over a private LAN (or over HTTPS), and optionally constrain Studio workspace directories:
+On a secondary machine (such as a laptop), create `config.local.json` if you want it to reach LM Studio running on another host over a private LAN (or over HTTPS), and optionally constrain Studio workspace directories:
 ```json
 {
   "llm": {
@@ -116,6 +115,12 @@ On a secondary workstation (such as a laptop), create `config.local.json` if you
 }
 ```
 If your LAN inference server requires authentication, set `LAN_LLM_API_KEY` (or the env var named in `llm.lan_api_key_env`) in your shell environment; `prompt_compiler` sends `Authorization: Bearer <token>` only to `lan_lmstudio_url` and never writes tokens to config or logs.
+
+If you optionally store the folder inside a Syncthing-managed directory (detected by `.stfolder` or an existing `.stignore`), `setup_mac.sh` ensures `.venv`, `__pycache__`, `logs`, and `config.local.json` are excluded via `.stignore` at the sync root.
+
+## Contributing & Changelog
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and conventions, and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## License
 
