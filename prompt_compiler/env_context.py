@@ -13,9 +13,25 @@ import sys
 from pathlib import Path
 from typing import Any
 
+_DEFAULT_TREE_IGNORE = frozenset(
+    {
+        ".git",
+        ".stfolder",
+        ".venv",
+        ".venv-win",
+        ".venv-mac",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+    }
+)
+
 _ERROR_PATTERNS = (
     re.compile(r"Traceback \(most recent call last\):", re.IGNORECASE),
-    re.compile(r"\b(?:SyntaxError|TypeError|ValueError|KeyError|AttributeError|ImportError|ModuleNotFoundError|RuntimeError|OSError|FileNotFoundError)\b"),
+    re.compile(
+        r"\b(?:SyntaxError|TypeError|ValueError|KeyError|AttributeError|ImportError|"
+        r"ModuleNotFoundError|RuntimeError|OSError|FileNotFoundError)\b"
+    ),
     re.compile(r"(?:^|\n)\s*(?:ERROR|FATAL|CRITICAL|Exception|npm ERR!|fatal:|panic:)\b", re.IGNORECASE),
     re.compile(r"\bAt line:\d+\s+char:\d+\b"),
     re.compile(r"\bexited with code [1-9]\d*\b", re.IGNORECASE),
@@ -64,6 +80,39 @@ def _get_windows_cpu_name() -> str:
         return platform.processor() or "x86_64"
 
 
+def _get_linux_ram_gb() -> float | None:
+    """Read physical RAM in GB from /proc/meminfo on Linux."""
+    try:
+        meminfo = Path("/proc/meminfo")
+        if not meminfo.exists():
+            return None
+        for line in meminfo.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("MemTotal:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    return round(int(parts[1]) / (1024**2), 1)
+                break
+    except OSError:
+        return None
+    return None
+
+
+def _get_linux_cpu_name() -> str:
+    """Read CPU model name from /proc/cpuinfo on Linux when platform.processor() is empty."""
+    proc = platform.processor()
+    if proc:
+        return proc
+    try:
+        cpuinfo = Path("/proc/cpuinfo")
+        if cpuinfo.exists():
+            for line in cpuinfo.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.lower().startswith("model name") and ":" in line:
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.machine() or "x86_64"
+
+
 def _run_quick(cmd: list[str]) -> str:
     """Run a fast local inspection command, returning stripped stdout or empty string."""
     try:
@@ -91,11 +140,13 @@ def detect_machine_profile() -> dict[str, str]:
         ram_gb = _get_windows_ram_gb()
         os_desc = f"Windows {platform.release()} ({platform.version()})"
         shell = "PowerShell" if os.environ.get("PSModulePath") else "cmd.exe"
-        rig_label = (
-            "Ryzen 7 Desktop/AIO Cockpit"
-            if "ryzen" in cpu.lower()
-            else f"Windows Workstation ({hostname})"
-        )
+        cpu_lower = cpu.lower()
+        if "ryzen 7" in cpu_lower:
+            rig_label = "Ryzen 7 Desktop/AIO Cockpit"
+        elif "ryzen" in cpu_lower:
+            rig_label = f"Ryzen Workstation ({hostname})"
+        else:
+            rig_label = f"Windows Workstation ({hostname})"
     elif sys_name == "Darwin":
         cpu = _run_quick(["sysctl", "-n", "machdep.cpu.brand_string"]) or f"Apple Silicon ({arch})"
         mem_bytes = _run_quick(["sysctl", "-n", "hw.memsize"])
@@ -109,8 +160,8 @@ def detect_machine_profile() -> dict[str, str]:
             else f"macOS Workstation ({hostname})"
         )
     else:
-        cpu = platform.processor() or arch
-        ram_gb = None
+        cpu = _get_linux_cpu_name() if sys_name == "Linux" else (platform.processor() or arch)
+        ram_gb = _get_linux_ram_gb() if sys_name == "Linux" else None
         os_desc = f"{sys_name} {platform.release()} ({arch})"
         shell = Path(os.environ.get("SHELL", "/bin/sh")).name
         rig_label = f"{sys_name} Host ({hostname})"
@@ -151,57 +202,89 @@ def detect_installed_tools() -> list[str]:
 
     if "lms" not in found:
         lms_path = Path.home() / ".lmstudio" / "bin" / ("lms.exe" if os.name == "nt" else "lms")
-        if lms_path.exists():
-            found.append("lms")
+        try:
+            if lms_path.exists():
+                found.append("lms")
+        except OSError:
+            pass
     return found
+
+
+def _safe_is_symlink(path: Path) -> bool:
+    try:
+        return path.is_symlink()
+    except OSError:
+        return False
+
+
+def _safe_is_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
 
 
 def capture_directory_tree(
     root: Path,
     max_depth: int = 2,
     max_entries: int = 45,
-    ignore: set[str] | None = None,
+    ignore: set[str] | frozenset[str] | None = None,
 ) -> str:
     """Return a compact, bounded directory tree string for the active workspace."""
-    if not root.exists() or not root.is_dir():
+    try:
+        if not root.exists() or not root.is_dir():
+            return "(directory unavailable)"
+    except OSError:
         return "(directory unavailable)"
 
-    ignored = ignore or {
-        ".git",
-        ".stfolder",
-        ".venv",
-        ".venv-win",
-        ".venv-mac",
-        "node_modules",
-        "__pycache__",
-        ".pytest_cache",
-    }
-    lines: list[str] = [f"{root.name}/"]
+    ignored = _DEFAULT_TREE_IGNORE if ignore is None else ignore
+    root_label = root.name or str(root)
+    lines: list[str] = [f"{root_label.rstrip('/\\')}/"]
+    if max_depth <= 0 or max_entries <= 0:
+        return "\n".join(lines)
+
     count = 0
     truncated = False
+    seen_dirs: set[Path] = set()
+    try:
+        seen_dirs.add(root.resolve())
+    except OSError:
+        pass
 
     def _walk(current: Path, prefix: str, depth: int) -> None:
         nonlocal count, truncated
         if depth > max_depth or truncated:
             return
         try:
-            entries = sorted(
-                (p for p in current.iterdir() if p.name not in ignored),
-                key=lambda p: (not p.is_dir(), p.name.lower()),
-            )
+            raw_entries = [p for p in current.iterdir() if p.name not in ignored]
         except OSError:
             return
 
-        for idx, entry in enumerate(entries):
+        tagged: list[tuple[Path, bool, bool]] = [
+            (p, _safe_is_dir(p), _safe_is_symlink(p)) for p in raw_entries
+        ]
+        tagged.sort(key=lambda item: (not item[1], item[0].name.lower()))
+
+        for idx, (entry, is_dir, is_link) in enumerate(tagged):
             if count >= max_entries:
                 truncated = True
                 return
-            is_last = idx == len(entries) - 1
+            is_last = idx == len(tagged) - 1
             branch = "`-- " if is_last else "|-- "
-            suffix = "/" if entry.is_dir() else ""
+            if is_link:
+                suffix = "/ [symlink]" if is_dir else " [symlink]"
+            else:
+                suffix = "/" if is_dir else ""
             lines.append(f"{prefix}{branch}{entry.name}{suffix}")
             count += 1
-            if entry.is_dir() and depth < max_depth:
+            if is_dir and not is_link and depth < max_depth:
+                try:
+                    resolved = entry.resolve()
+                    if resolved in seen_dirs:
+                        continue
+                    seen_dirs.add(resolved)
+                except OSError:
+                    continue
                 ext = "    " if is_last else "|   "
                 _walk(entry, prefix + ext, depth + 1)
 
@@ -221,6 +304,39 @@ def looks_like_error_log(text: str) -> bool:
     return hits >= 2
 
 
+def _read_tail_text(path: Path, max_chars: int) -> tuple[str, bool]:
+    """Read at most the tail window of a potentially large text file safely."""
+    max_bytes = max(max_chars * 4, 8192)
+    size = path.stat().st_size
+    truncated = size > max_bytes
+    with path.open("rb") as handle:
+        if truncated:
+            handle.seek(size - max_bytes)
+        raw = handle.read(max_bytes)
+    text = raw.decode("utf-8", errors="replace")
+    if truncated and "\n" in text:
+        # Drop any partial first line left from mid-file byte seek.
+        text = text.split("\n", 1)[1]
+    return text, truncated
+
+
+def _is_compiled_xml_blob(text: str) -> bool:
+    """Return True if text appears to be an already-compiled prompt XML block."""
+    stripped = text.strip()
+    return (
+        stripped.startswith("<role>")
+        and "</context>" in stripped
+        and "</constraints>" in stripped
+        and "</task>" in stripped
+        and stripped.endswith("</output_format>")
+    )
+
+
+def _normalize_for_dedup(text: str) -> str:
+    """Collapse whitespace and line endings for duplicate error-log detection."""
+    return " ".join(text.replace("\r\n", "\n").replace("\r", "\n").split())
+
+
 def extract_error_context(
     clipboard_text: str | None,
     explicit_error: str | None,
@@ -230,25 +346,44 @@ def extract_error_context(
 ) -> str | None:
     """Resolve an explicit error file/text or a clipboard error log."""
     candidate = ""
+    file_truncated = False
+
     if explicit_error:
-        maybe_path = Path(explicit_error)
-        if maybe_path.exists() and maybe_path.is_file():
+        is_candidate_path = (
+            "\n" not in explicit_error
+            and "\r" not in explicit_error
+            and "\x00" not in explicit_error
+            and len(explicit_error) < 4096
+        )
+        loaded_from_file = False
+        if is_candidate_path:
+            maybe_path = Path(explicit_error)
             try:
-                candidate = maybe_path.read_text(encoding="utf-8", errors="replace")
+                if maybe_path.exists() and maybe_path.is_file():
+                    candidate, file_truncated = _read_tail_text(maybe_path, max_chars)
+                    loaded_from_file = True
             except OSError:
-                candidate = explicit_error
-        else:
+                loaded_from_file = False
+        if not loaded_from_file:
             candidate = explicit_error
     elif detect_clipboard and clipboard_text:
         clip_clean = clipboard_text.strip()
-        if clip_clean and clip_clean != raw_prompt.strip() and looks_like_error_log(clip_clean):
-            candidate = clip_clean
+        if clip_clean and not _is_compiled_xml_blob(clip_clean):
+            clip_norm = _normalize_for_dedup(clip_clean)
+            raw_norm = _normalize_for_dedup(raw_prompt)
+            already_in_prompt = clip_norm == raw_norm or (
+                len(clip_norm) >= 24 and clip_norm in raw_norm
+            )
+            if not already_in_prompt and looks_like_error_log(clip_clean):
+                candidate = clip_clean
 
     candidate = candidate.strip()
     if not candidate:
         return None
     if len(candidate) > max_chars:
         return "... [truncated]\n" + candidate[-max_chars:]
+    if file_truncated:
+        return "... [truncated]\n" + candidate
     return candidate
 
 
@@ -262,12 +397,15 @@ def detect_project_hints(
     for keyword, message in (custom_hints or {}).items():
         if keyword and keyword.lower() in cwd_lower:
             hints.append(str(message))
-    if (cwd / "AGENTS.md").exists():
-        hints.append(f"Workspace rules file present: {cwd / 'AGENTS.md'}")
-    if (cwd / "pyproject.toml").exists() or (cwd / "requirements.txt").exists():
-        hints.append("Python project markers detected.")
-    if (cwd / "package.json").exists():
-        hints.append("Node.js project markers detected.")
+    try:
+        if (cwd / "AGENTS.md").exists():
+            hints.append(f"Workspace rules file present: {cwd / 'AGENTS.md'}")
+        if (cwd / "pyproject.toml").exists() or (cwd / "requirements.txt").exists():
+            hints.append("Python project markers detected.")
+        if (cwd / "package.json").exists():
+            hints.append("Node.js project markers detected.")
+    except OSError:
+        pass
     return hints
 
 
@@ -280,19 +418,25 @@ def collect_environment_context(
     include_tree: bool | None = None,
 ) -> dict[str, Any]:
     """Gather machine, tool, directory tree, project hints, and error log context."""
-    ctx_cfg = cfg.get("context", {})
+    ctx_cfg = cfg.get("context") if isinstance(cfg.get("context"), dict) else {}
     want_tree = (
-        ctx_cfg.get("include_directory_tree", True)
+        bool(ctx_cfg.get("include_directory_tree", True))
         if include_tree is None
-        else include_tree
+        else bool(include_tree)
     )
     tree = ""
     if want_tree:
+        raw_ignore = ctx_cfg.get("tree_ignore")
+        ignore_set = (
+            {str(item) for item in raw_ignore}
+            if isinstance(raw_ignore, list)
+            else None
+        )
         tree = capture_directory_tree(
             cwd,
             max_depth=int(ctx_cfg.get("tree_max_depth", 2)),
             max_entries=int(ctx_cfg.get("tree_max_entries", 45)),
-            ignore=set(ctx_cfg.get("tree_ignore", [])),
+            ignore=ignore_set,
         )
 
     error_log = extract_error_context(

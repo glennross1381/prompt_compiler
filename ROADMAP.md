@@ -30,3 +30,16 @@ Rule for every milestone: **build one small vertical slice, write adversarial te
 - [x] Add `pc.py verify` CLI subcommand and `Ctrl+Alt+Shift+V` daemon hotkey (`verify_clipboard`) backed by `prompt_compiler/tier3_verifier.py` to inspect copied LLM output before execution.
 - [x] Add lightweight local JSONL audit logging (`prompt_compiler/audit.py` -> `logs/security_audit.jsonl`, gitignored) recording timestamp, mode, backend used, Tier 1 redaction counts, and Tier 3 flags (never raw secret values).
 - [x] Update `README.md` and `ARCHITECTURE.md` with current 3-tier pipeline details, CLI usage, and adversarial test instructions.
+
+## Milestone 4: Production Hardening, Studio UI Security & Cross-Platform CI
+- [x] Harden Tier 1/2/3 security gates for ReDoS safety, Unicode variation selectors, unpadded/URL-safe base64 & double-URL/HTML-entity evasions, fail-closed malformed SLM JSON handling, reverse-shell/exfil/cloud/Windows evasion variants, and thread-safe rotating `0o600` JSONL audit logging.
+- [x] Harden core compiler, config loader, LLM HTTP failover, CLI (`--version`, expanded `doctor`, UTF-8 stdio), symlink-safe directory tree, and Win32/pynput hotkey daemon lifecycle.
+- [x] Harden and polish Prompt Compiler Studio (`ui_server.py` + `ui_assets/`) with strict CSP/frame/CSRF headers, `0o600` session file, ARIA accessibility, keyboard shortcuts, and live bidirectional hotkey mode/compile/verify sync.
+- [x] Harden Windows/macOS setup and launcher scripts (space-safe quoting, UTF-8 `requirements.txt`, Syncthing `.stignore` guard) and add cross-platform GitHub Actions CI (`.github/workflows/ci.yml`) with syntax, hygiene, and automated `unittest` verification.
+
+## Milestone 5: Strict Least-Privilege Hardening
+- [x] Switch `security.injection_policy` default to `"block"` (deny-by-default) across `config.json`, CLI (`--allow-warn` opt-out), and Studio UI (`#chk-strict` default on), with tightened Tier 1 precision so benign dev prompts and Python tracebacks compile cleanly.
+- [x] Make zero-hook native Win32 `RegisterHotKey` the default hotkey engine on Windows (`--pynput` opt-in, `--win32` kept for compatibility), keeping `pynput` default on macOS/Linux.
+- [x] Add Studio workspace `cwd` containment (`security.allowed_workspace_roots`, defaulting to active `cwd` or `Path.home()`, `403 Forbidden` on out-of-scope paths, and policy-filtered presets).
+- [x] Enforce LLM endpoint egress guards (loopback-only local URLs; private-LAN or `https://` for `ryzen_lan_lmstudio_url` unless `llm.allow_remote_http: true`) and env-only `Authorization: Bearer` (`llm.lan_api_key_env: "RYZEN_LLM_API_KEY"`) sent solely to LAN endpoints.
+- [x] Apply owner-only file ACLs on both POSIX (`0o600`) and Windows (best-effort `icacls` with `CREATE_NO_WINDOW`) on creation/rotation for `logs/security_audit.jsonl` and `logs/ui_session.json`, verified across 73 automated tests.

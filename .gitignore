@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
+*.egg
+.eggs/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -24,11 +26,19 @@ logs/
 build/
 dist/
 .coverage
+.coverage.*
 htmlcov/
+
+# Editor / IDE metadata
+.idea/
+*.swp
+*.swo
+*~
 
 # Syncthing and OS metadata
 .stfolder/
 .stversions/
+.stignore
 .DS_Store
 Thumbs.db
 desktop.ini

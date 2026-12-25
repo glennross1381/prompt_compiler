@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="pc-token" content="__PC_SESSION_TOKEN__" />
+  <title>Prompt Compiler Studio</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <header class="topbar" aria-label="Application header and runtime status">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.7 8 11.3 4.6-1.6 8-6.2 8-11.3V5.5L12 2z" />
+            <path d="M9.5 12.2l2 2 3.5-4.2" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Prompt Compiler</h1>
+          <div class="brand-sub">Local Context &amp; 3-Tier Security Studio</div>
+        </div>
+      </div>
+
+      <div class="status-cluster" aria-label="System telemetry and controls">
+        <div class="status-pill" id="pill-rig" title="Detected host machine">
+          <span class="dot dot-neutral" aria-hidden="true"></span>
+          <span id="status-rig-text">Detecting machine...</span>
+        </div>
+
+        <button
+          type="button"
+          class="status-pill status-btn"
+          id="btn-probe"
+          title="Re-check LM Studio and Ollama"
+          aria-label="Re-check local AI engines"
+        >
+          <span class="dot" id="dot-engine" aria-hidden="true"></span>
+          <span id="status-engine-text">Checking AI...</span>
+        </button>
+
+        <div class="status-pill" id="pill-hotkeys" title="Global clipboard hotkeys">
+          <span class="dot" id="dot-hotkeys" aria-hidden="true"></span>
+          <span id="status-hotkeys-text">Hotkeys</span>
+        </div>
+
+        <label class="keep-alive-pill" title="Keep background hotkeys active after closing this window">
+          <input type="checkbox" id="chk-keep-alive" />
+          <span>Background Hotkeys</span>
+        </label>
+
+        <button type="button" class="btn-ghost btn-danger-subtle" id="btn-quit" title="Stop hotkeys and exit app">
+          Quit
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace-grid">
+      <section class="panel panel-input" aria-labelledby="heading-input">
+        <div class="panel-header">
+          <div>
+            <h2 id="heading-input">1. Brain Dump or Clipboard</h2>
+            <p class="panel-hint">Speak (Win+H), paste messy notes, or paste AI commands to safety-check.</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn-ghost" id="btn-paste" title="Load text from OS clipboard">Paste Clipboard</button>
+            <button type="button" class="btn-ghost" id="btn-sample" title="Insert a sample prompt with a mock secret">Try Sample</button>
+            <button type="button" class="btn-ghost" id="btn-clear" title="Clear input text">Clear</button>
+          </div>
+        </div>
+
+        <div class="editor-wrap">
+          <textarea
+            id="input-text"
+            class="prompt-editor"
+            spellcheck="false"
+            aria-label="Brain dump, prompt text, or AI output to verify"
+            aria-describedby="editor-meta"
+            placeholder="Example: um hey AI can you like basically inspect app.py and fix the auth crash, also don't break tests... (Ctrl+Enter to compile, Ctrl+Shift+Enter to verify)"
+          ></textarea>
+          <div class="editor-footer">
+            <span class="editor-meta" id="editor-meta" aria-live="polite">0 chars | 0 words</span>
+            <span class="editor-shortcuts">Alt+1/2/3 switch mode</span>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-label" id="label-modes">2. Target Mode</div>
+          <div class="mode-cards" id="mode-cards" role="radiogroup" aria-labelledby="label-modes"></div>
+        </div>
+
+        <div class="section-block options-grid">
+          <div class="field-group field-wide">
+            <label class="field-label" for="input-cwd">Workspace Folder</label>
+            <div class="cwd-row">
+              <input
+                type="text"
+                id="input-cwd"
+                class="text-input"
+                placeholder="Active workspace path"
+                autocomplete="off"
+              />
+              <select id="select-cwd-preset" class="select-input" aria-label="Workspace presets">
+                <option value="">Presets...</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="select-backend">AI Engine</label>
+            <select id="select-backend" class="select-input">
+              <option value="auto">Auto (LM Studio -> Ollama -> Fast)</option>
+              <option value="lmstudio">LM Studio Only</option>
+              <option value="ollama">Ollama Only</option>
+              <option value="deterministic">Offline Rule Engine (Instant)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="toggle-strip" role="group" aria-label="Compilation and security options">
+          <label class="toggle-chip">
+            <input type="checkbox" id="chk-tree" checked />
+            <span>Include Folder Tree</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="chk-redact-paths" />
+            <span>Redact Paths &amp; IPs</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="chk-strict" checked />
+            <span>Strict Block Injections</span>
+          </label>
+        </div>
+
+        <div class="action-bar">
+          <button type="button" class="btn-primary" id="btn-compile">
+            <span id="btn-compile-label">Compile &amp; Copy Prompt</span>
+            <kbd>Ctrl+Enter</kbd>
+          </button>
+          <button type="button" class="btn-secondary" id="btn-verify">
+            <span id="btn-verify-label">Verify AI Output (Tier 3)</span>
+            <kbd>Ctrl+Shift+Enter</kbd>
+          </button>
+        </div>
+      </section>
+
+      <section class="panel panel-output" id="panel-output" aria-labelledby="heading-output">
+        <div class="panel-header">
+          <div>
+            <h2 id="heading-output">3. Compiled Spec &amp; Security Report</h2>
+            <div class="telemetry-row" id="telemetry-row" aria-live="polite">
+              <span class="badge badge-neutral">Ready</span>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <div class="segmented" role="tablist" aria-label="Output view mode">
+              <button
+                type="button"
+                class="seg-btn active"
+                role="tab"
+                aria-selected="true"
+                aria-controls="view-pretty"
+                tabindex="0"
+                data-view="pretty"
+                id="tab-pretty"
+              >Pretty Cards</button>
+              <button
+                type="button"
+                class="seg-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="view-xml"
+                tabindex="-1"
+                data-view="xml"
+                id="tab-xml"
+              >Raw XML</button>
+              <button
+                type="button"
+                class="seg-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="view-verify"
+                tabindex="-1"
+                data-view="verify"
+                id="tab-verify"
+              >Verify Report</button>
+            </div>
+            <button type="button" class="btn-accent" id="btn-copy-out">Copy Output</button>
+          </div>
+        </div>
+
+        <div id="security-banner" class="security-banner hidden" role="alert" aria-live="assertive">
+          <span id="security-banner-text" class="security-banner-text"></span>
+          <button
+            type="button"
+            class="banner-dismiss"
+            id="btn-dismiss-banner"
+            aria-label="Dismiss security notice"
+            title="Dismiss (Esc)"
+          >&times;</button>
+        </div>
+
+        <div id="view-pretty" class="output-scroll" role="tabpanel" aria-labelledby="tab-pretty">
+          <div class="empty-state" id="empty-pretty">
+            <div class="empty-icon" aria-hidden="true">&#9889;</div>
+            <h3>Clean prompts, zero friction</h3>
+            <p>Paste a messy voice note or click <strong>Try Sample</strong>, pick a mode, and press <strong>Compile &amp; Copy Prompt</strong>.</p>
+            <p class="empty-sub">Secrets, API keys, PII, and invisible Unicode attacks are scrubbed automatically before your prompt leaves this machine.</p>
+          </div>
+          <div id="pretty-cards" class="pretty-cards hidden"></div>
+        </div>
+
+        <div id="view-xml" class="output-scroll hidden" role="tabpanel" aria-labelledby="tab-xml">
+          <pre id="raw-xml-output" class="code-block">(Nothing compiled yet)</pre>
+        </div>
+
+        <div id="view-verify" class="output-scroll hidden" role="tabpanel" aria-labelledby="tab-verify">
+          <div id="verify-report" class="verify-report">
+            <div class="empty-state">
+              <div class="empty-icon" aria-hidden="true">&#128737;</div>
+              <h3>Tier 3 Output Verifier</h3>
+              <p>Paste commands or code from an AI into the left box and click <strong>Verify AI Output</strong> to check for destructive actions or credential leaks before running anything.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bottom-strip" aria-label="Global hotkeys and recent activity">
+      <div class="shortcuts-box">
+        <span class="strip-title">Global Clipboard Hotkeys</span>
+        <div class="hotkey-list" id="hotkey-list"></div>
+      </div>
+
+      <div class="activity-box">
+        <div class="activity-header">
+          <span class="strip-title">Recent Activity &amp; Security Log</span>
+          <span class="strip-meta" id="activity-meta">Live sync</span>
+        </div>
+        <div class="activity-feed" id="activity-feed" role="log" aria-live="polite" aria-label="Recent activity and security log">
+          <div class="activity-empty">No events yet in this session.</div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

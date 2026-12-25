@@ -7,6 +7,8 @@
     "ollama_url": "http://127.0.0.1:11434",
     "ollama_model": "llama3.2:3b",
     "ryzen_lan_lmstudio_url": "",
+    "lan_api_key_env": "RYZEN_LLM_API_KEY",
+    "allow_remote_http": false,
     "probe_timeout_sec": 0.45,
     "inference_timeout_sec": 12.0,
     "temperature": 0.15,
@@ -37,7 +39,8 @@
     "redact_pii": true,
     "redact_paths_and_ips": false,
     "enable_tier2_triage": true,
-    "injection_policy": "warn",
+    "injection_policy": "block",
+    "allowed_workspace_roots": [],
     "audit_log_enabled": true,
     "audit_log_path": "logs/security_audit.jsonl"
   },

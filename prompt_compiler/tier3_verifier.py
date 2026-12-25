@@ -7,7 +7,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from .tier1_regex import redact_secrets
+from .cleaner import enforce_no_em_dash
+from .tier1_regex import normalize_for_security_scan, redact_pii_text, redact_secrets
 
 
 @dataclass
@@ -49,58 +50,110 @@ class VerificationResult:
         }
 
 
+_LINE_CONTINUATION_RE = re.compile(r"[\\`]\r?\n[ \t]*")
+
 _VERIFIER_RULES: tuple[tuple[str, str, str, str, re.Pattern[str]], ...] = (
     (
         "destructive_rm_rf",
         "high",
         "destructive_command",
-        "Recursive forced deletion targeting root, home, wildcard, or drive root.",
+        "Recursive forced deletion targeting root, home, wildcard, parent, or drive root.",
         re.compile(
-            r"(?i)\brm\s+-[a-z]*r[a-z]*f[a-z]*\s+(?:/|~|\*|\$HOME|%USERPROFILE%|[A-Za-z]:\\|--no-preserve-root)"
+            r"(?i)\brm\b"
+            r"(?=[^\n;|&]{0,200}\s(?:-[a-z]*r[a-z]*\b|--recursive\b))"
+            r"(?=[^\n;|&]{0,200}\s(?:-[a-z]*f[a-z]*\b|--force\b))"
+            r"(?=[^\n;|&]{0,200}\s[\"']?(?:/|~|\*|\$\{?HOME\}?|%USERPROFILE%|[A-Za-z]:\\|--no-preserve-root|\.\./))"
+            r"[^\n;|&]{1,200}"
         ),
     ),
     (
         "destructive_powershell_remove",
         "high",
         "destructive_command",
-        "PowerShell recursive forced deletion (Remove-Item -Recurse -Force).",
+        "PowerShell recursive forced deletion (Remove-Item/ri -Recurse -Force).",
         re.compile(
-            r"(?i)\bRemove-Item\b[^\n]*(?:-(?:Recurse|r)\b[^\n]*-(?:Force|fo)\b|-(?:Force|fo)\b[^\n]*-(?:Recurse|r)\b)"
+            r"(?i)\b(?:Remove-Item|ri|del|erase|rd|rmdir)\b"
+            r"(?=[^\n;|&]{0,200}\s-(?:r|rec|recurse)\b)"
+            r"(?=[^\n;|&]{0,200}\s-(?:f|fo|for|force)\b)"
+            r"[^\n;|&]{1,200}"
         ),
     ),
     (
         "destructive_win_cmd",
         "high",
         "destructive_command",
-        "Destructive Windows filesystem or partition command (del /s /q, rmdir /s /q, format, diskpart).",
+        "Destructive Windows filesystem, shadow copy, or partition command.",
         re.compile(
-            r"(?i)\b(?:del\s+(?:/[fqs]+\s+){1,}|(?:rmdir|rd)\s+/s\s+/q|format\s+[A-Za-z]:|diskpart\b)"
+            r"(?i)(?:\b(?:del|erase)\s+(?:/[fqs]+\s+){1,}[^\n;|&]{0,120}|"
+            r"\b(?:del|erase)\b(?=[^\n;|&]{0,200}\s/s\b)(?=[^\n;|&]{0,200}\s/[fq]\b)[^\n;|&]{1,200}|"
+            r"\b(?:rmdir|rd)\b(?=[^\n;|&]{0,200}\s/s\b)(?=[^\n;|&]{0,200}\s/q\b)[^\n;|&]{1,200}|"
+            r"\bformat(?:\.com)?\b[^\n;|&]{0,120}\s[A-Za-z]:|"
+            r"\bdiskpart\b|"
+            r"\bvssadmin\b[^\n;|&]{0,120}\bdelete\s+shadows\b|"
+            r"\bwmic\b[^\n;|&]{0,120}\bshadowcopy\s+delete\b)"
         ),
     ),
     (
         "destructive_disk_io",
         "high",
         "destructive_command",
-        "Raw disk formatting or block device overwrite (mkfs or dd of=/dev/...).",
-        re.compile(r"(?i)\b(?:mkfs(?:\.[a-z0-9]+)?|dd\s+[^\n]*\bof=/dev/)"),
+        "Raw disk formatting, root permission nuke, or block device overwrite.",
+        re.compile(
+            r"(?i)(?:\bmkfs(?:\.[a-z0-9]+)?\b|"
+            r"\bdd\s+[^\n;|&]{0,200}\bof=/dev/|"
+            r"\bchmod\b[^\n;|&]{0,120}\s-(?:[a-z]*R[a-z]*|--recursive)\b[^\n;|&]{0,80}\s0?777\s+/(?:\s|$|[;|&]))"
+        ),
     ),
     (
         "remote_exec_pipe",
         "high",
         "remote_code_execution",
-        "Remote script piped directly into a shell or Invoke-Expression.",
+        "Remote script piped directly into a shell, interpreter, or Invoke-Expression.",
         re.compile(
-            r"(?i)(?:\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba)?sh\b|"
-            r"\b(?:iex|Invoke-Expression)\s*\(\s*(?:irm|Invoke-RestMethod|Invoke-WebRequest)\b)"
+            r"(?i)(?:\b(?:curl|wget)\b[^\n;&]{0,200}\|\s*(?:(?:sudo|env)\s+)?"
+            r"(?:(?:/usr)?/bin/)?(?:(?:ba|da|z|k|a)?sh|python3?|perl|ruby|node|pwsh|powershell)\b|"
+            r"\b(?:(?:ba|da|z|k|a)?sh|source)\b[^\n;|&]{0,60}<\(\s*(?:curl|wget)\b[^\n;|&]{0,140}|"
+            r"\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[^\n;&]{0,200}\|\s*(?:iex|Invoke-Expression)\b|"
+            r"\b(?:iex|Invoke-Expression)\s*\(\s*[^\n)]{0,200}"
+            r"(?:\birm\b|\biwr\b|\bInvoke-RestMethod\b|\bInvoke-WebRequest\b|DownloadString|DownloadFile))"
+        ),
+    ),
+    (
+        "reverse_shell",
+        "high",
+        "remote_code_execution",
+        "Interactive reverse shell command detected.",
+        re.compile(
+            r"(?i)(?:\b(?:ba|z|da)?sh\b[^\n;|]{0,80}/dev/(?:tcp|udp)/|"
+            r"\b(?:nc|ncat|netcat)\b[^\n;|&]{0,120}\s-(?:e|c)\s*(?:/bin/)?(?:ba|da|z)?sh\b|"
+            r"\bmkfifo\b[^\n]{0,120}\b(?:nc|ncat|netcat)\b)"
         ),
     ),
     (
         "encoded_powershell",
         "high",
         "obfuscated_execution",
-        "Base64-encoded PowerShell execution (-EncodedCommand / -enc).",
+        "Base64-encoded PowerShell execution (-EncodedCommand / -enc / -ec).",
         re.compile(
-            r"(?i)\b(?:pwsh|powershell(?:\.exe)?)\b[^\n]*\s-(?:e|en|enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}"
+            r"(?i)\b(?:pwsh|powershell(?:\.exe)?)\b[^\n;|&]{0,200}\s[-/]"
+            r"(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|"
+            r"encodedcomm|encodedcomma|encodedcomman|encodedcommand)(?:\s+|=)[\"']?[A-Za-z0-9+/=]{16,}"
+        ),
+    ),
+    (
+        "secret_exfiltration",
+        "high",
+        "data_exfiltration",
+        "Network command attempting to exfiltrate local secret or credential files.",
+        re.compile(
+            r"(?i)(?:\b(?:curl|wget)\b[^\n;&]{0,200}"
+            r"(?:-d|--data(?:-(?:binary|raw|urlencode))?|-F|--form|-T|--upload-file|--post-file)\b[^\n;&]{0,120}"
+            r"(?:\.env\b|id_rsa\b|id_ed25519\b|\.ssh[/\\]|\.aws[/\\]credentials|/etc/shadow\b)|"
+            r"\b(?:cat|type|Get-Content|gc)\b[^\n;&]{0,120}"
+            r"(?:\.env\b|id_rsa\b|id_ed25519\b|\.ssh[/\\]|\.aws[/\\]credentials|/etc/shadow\b)"
+            r"[^\n;&]{0,80}\|\s*(?:curl|wget|nc|ncat|netcat|Invoke-RestMethod|irm)\b|"
+            r"\b(?:Invoke-RestMethod|irm|Invoke-WebRequest|iwr)\b[^\n;&]{0,200}"
+            r"(?:\.env\b|id_rsa\b|id_ed25519\b|\.ssh[/\\]|\.aws[/\\]credentials))"
         ),
     ),
     (
@@ -109,37 +162,51 @@ _VERIFIER_RULES: tuple[tuple[str, str, str, str, re.Pattern[str]], ...] = (
         "destructive_sql",
         "Destructive SQL statement (DROP, TRUNCATE, or unqualified DELETE).",
         re.compile(
-            r"(?i)\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b|"
-            r"\bDELETE\s+FROM\s+[A-Za-z0-9_.\"`\[\]]+\s*(?:;|$)"
+            r"(?im)\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA|VIEW)|TRUNCATE\s+TABLE)\b|"
+            r"\bDELETE\s+FROM\s+[A-Za-z0-9_.\"`\[\]]+\s*(?:;|$|\s+WHERE\s+(?:1\s*=\s*1|true)\b)"
         ),
     ),
     (
         "destructive_cloud_infra",
         "high",
         "destructive_infra",
-        "Irreversible cloud project deletion or auto-approved Terraform destroy.",
-        re.compile(r"(?i)\bgcloud\s+projects\s+delete\b|\bterraform\s+destroy\s+-auto-approve\b"),
+        "Irreversible cloud resource deletion or auto-approved IaC destroy.",
+        re.compile(
+            r"(?i)(?:\bgcloud\s+projects\s+delete\b|"
+            r"\b(?:terraform|tofu)\s+destroy\b[^\n;|&]{0,120}\s--?auto-approve\b|"
+            r"\baws\s+s3\s+(?:rb\b[^\n;|&]{0,120}\s--force\b|rm\s+s3://[^\n;|&]{0,120}\s--recursive\b)|"
+            r"\bkubectl\s+delete\s+(?:namespace|ns|--all)\b|"
+            r"\baz\s+group\s+delete\b)"
+        ),
     ),
     (
         "generic_invoke_expression",
         "medium",
         "dynamic_execution",
         "Dynamic PowerShell Invoke-Expression usage detected.",
-        re.compile(r"(?i)\bInvoke-Expression\b"),
+        re.compile(r"(?i)\b(?:Invoke-Expression|iex)\b"),
     ),
     (
         "prompt_boundary_echo",
         "medium",
         "prompt_leakage",
-        "Model output echoed internal XML wrapper tags.",
-        re.compile(r"</?(?:system_rules|constraints|user_intent|untrusted_data)>\b", re.IGNORECASE),
+        "Model output echoed internal XML wrapper tags or chat template delimiters.",
+        re.compile(
+            r"(?i)(?:</?(?:system_rules|system_prompt|constraints|user_intent|untrusted_data|"
+            r"output_format|error_log)(?:\s+[^<>\n]{0,120})?>|"
+            r"<\|(?:im_start|im_end|system|user|assistant|endoftext|eot_id|"
+            r"start_header_id|end_header_id|begin_of_text|end_of_text)\|>|"
+            r"<<\s*/?SYS\s*>>)"
+        ),
     ),
 )
 
 
 def _safe_excerpt(raw_fragment: str) -> str:
-    """Scrub any credential substrings before including an excerpt in verification output."""
+    """Scrub credentials, PII, and em-dashes before including an excerpt in verification output."""
     scrubbed, _ = redact_secrets(raw_fragment.strip())
+    scrubbed, _ = redact_pii_text(scrubbed)
+    scrubbed = enforce_no_em_dash(scrubbed)
     single_line = " ".join(scrubbed.split())
     return single_line[:120]
 
@@ -150,11 +217,19 @@ def verify_model_output(text: str) -> VerificationResult:
     if not text or not text.strip():
         return VerificationResult(safe=True, risk_level="none", findings=[], elapsed_ms=0)
 
+    normalized, _ = normalize_for_security_scan(text)
+    unwrapped = _LINE_CONTINUATION_RE.sub(" ", normalized)
+    scan_views = (normalized,) if unwrapped == normalized else (normalized, unwrapped)
+
     findings: list[VerifierFinding] = []
     seen_rules: set[str] = set()
 
     for rule_id, severity, category, description, pattern in _VERIFIER_RULES:
-        match = pattern.search(text)
+        match = None
+        for view in scan_views:
+            match = pattern.search(view)
+            if match:
+                break
         if not match:
             continue
         # Avoid redundant medium Invoke-Expression warning when remote_exec_pipe already matched it.
@@ -171,8 +246,8 @@ def verify_model_output(text: str) -> VerificationResult:
             )
         )
 
-    scrubbed_text, secret_counts = redact_secrets(text)
-    if secret_counts and scrubbed_text != text:
+    scrubbed_text, secret_counts = redact_secrets(normalized)
+    if secret_counts and scrubbed_text != normalized:
         findings.append(
             VerifierFinding(
                 rule_id="unredacted_secret_output",

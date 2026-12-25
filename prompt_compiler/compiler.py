@@ -37,15 +37,34 @@ class CompiledPrompt:
     triage_risk: str = "none"
 
 
+_COMPILED_SECTION_ORDER = (
+    "<role>",
+    "</role>",
+    "<context>",
+    "</context>",
+    "<constraints>",
+    "</constraints>",
+    "<task>",
+    "</task>",
+    "<output_format>",
+    "</output_format>",
+)
+
+
 def is_already_compiled(text: str) -> bool:
     """Return True when text already looks like a compiled prompt XML payload."""
+    if not isinstance(text, str):
+        return False
     stripped = text.strip()
-    return (
-        stripped.startswith("<role>")
-        and "</context>" in stripped
-        and "</constraints>" in stripped
-        and stripped.endswith("</output_format>")
-    )
+    if not (stripped.startswith("<role>") and stripped.endswith("</output_format>")):
+        return False
+    cursor = 0
+    for marker in _COMPILED_SECTION_ORDER:
+        idx = stripped.find(marker, cursor)
+        if idx < 0:
+            return False
+        cursor = idx + len(marker)
+    return True
 
 
 def _neutralize_outer_tags(text: str) -> str:
@@ -71,16 +90,27 @@ def _format_context_xml(env: dict[str, Any], mode_name: str, mode_label: str) ->
     """Render verified hardware, OS, workspace, directory tree, and isolated error log XML."""
     m = env["machine"]
     tools_str = ", ".join(env["tools"]) if env["tools"] else "none detected"
+    safe_label = enforce_no_em_dash(_neutralize_outer_tags(mode_label))
+    safe_machine = enforce_no_em_dash(
+        _neutralize_outer_tags(
+            f"{m['rig']} | {m['hostname']} | {m['os']} | {m['cpu']} | {m['ram']} | "
+            f"Shell: {m['shell']} | Python: {m['python']}"
+        )
+    )
+    safe_cwd = _neutralize_outer_tags(str(env["cwd"]))
+    safe_tools = _neutralize_outer_tags(tools_str)
+
     lines = [
-        f"  <target_mode>{mode_name} ({mode_label})</target_mode>",
-        f"  <machine>{m['rig']} | {m['hostname']} | {m['os']} | {m['cpu']} | {m['ram']} | Shell: {m['shell']} | Python: {m['python']}</machine>",
-        f"  <workspace>{env['cwd']}</workspace>",
-        f"  <tools>{tools_str}</tools>",
+        f"  <target_mode>{mode_name} ({safe_label})</target_mode>",
+        f"  <machine>{safe_machine}</machine>",
+        f"  <workspace>{safe_cwd}</workspace>",
+        f"  <tools>{safe_tools}</tools>",
     ]
     if env.get("project_hints"):
         lines.append("  <project_hints>")
         for hint in env["project_hints"]:
-            lines.append(f"    - {hint}")
+            safe_hint = enforce_no_em_dash(_neutralize_outer_tags(str(hint)))
+            lines.append(f"    - {safe_hint}")
         lines.append("  </project_hints>")
     if env.get("directory_tree"):
         lines.append("  <directory_tree>")
@@ -111,10 +141,40 @@ def _summarize_context_for_llm(env: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+def _redact_machine_identifiers(
+    env: dict[str, Any],
+    redactions: dict[str, int],
+) -> None:
+    """Scrub user home paths in sys.executable and local hostname when redact_paths is active."""
+    machine = env.get("machine")
+    if not isinstance(machine, dict):
+        return
+
+    raw_hostname = str(machine.get("hostname", "")).strip()
+    if raw_hostname:
+        machine["hostname"] = "[REDACTED_HOST]"
+        redactions["hostname"] = redactions.get("hostname", 0) + 1
+        rig_val = str(machine.get("rig", ""))
+        if raw_hostname in rig_val:
+            machine["rig"] = rig_val.replace(raw_hostname, "[REDACTED_HOST]")
+
+    py_val = str(machine.get("python", ""))
+    if py_val:
+        py_res = sanitize_untrusted_text(
+            py_val,
+            redact_secrets_enabled=False,
+            redact_pii=False,
+            redact_paths=True,
+            strict=False,
+        )
+        machine["python"] = py_res.sanitized_text
+        _merge_counts(redactions, py_res.redaction_counts)
+
+
 def compile_prompt(
     raw_text: str,
     mode: str | None = None,
-    cwd: Path | None = None,
+    cwd: Path | str | None = None,
     clipboard_text: str | None = None,
     explicit_error: str | None = None,
     backend: str | None = None,
@@ -125,11 +185,18 @@ def compile_prompt(
 ) -> CompiledPrompt:
     """Clean a brain-dump, apply Tier 1/2 security gates, inject context, and emit XML."""
     started = time.perf_counter()
-    active_cfg = cfg or load_config()
-    mode_name, mode_cfg = resolve_mode(active_cfg, mode)
-    active_cwd = (cwd or Path.cwd()).resolve()
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        raise ValueError("Input prompt is empty.")
 
-    sec_cfg = active_cfg.get("security", {})
+    active_cfg = cfg if isinstance(cfg, dict) else load_config()
+    mode_name, mode_cfg = resolve_mode(active_cfg, mode)
+    target_cwd = Path(cwd) if cwd is not None else Path.cwd()
+    try:
+        active_cwd = target_cwd.resolve()
+    except OSError:
+        active_cwd = target_cwd
+
+    sec_cfg = active_cfg.get("security") if isinstance(active_cfg.get("security"), dict) else {}
     redact_secrets_flag = bool(sec_cfg.get("redact_secrets", True))
     redact_pii_flag = bool(sec_cfg.get("redact_pii", True))
     use_redact_paths = (
@@ -138,7 +205,7 @@ def compile_prompt(
         else bool(redact_paths)
     )
     use_strict = (
-        str(sec_cfg.get("injection_policy", "warn")).strip().lower() == "block"
+        str(sec_cfg.get("injection_policy", "block")).strip().lower() == "block"
         if strict is None
         else bool(strict)
     )
@@ -190,6 +257,7 @@ def compile_prompt(
             )
 
     if use_redact_paths:
+        _redact_machine_identifiers(env, redactions)
         for key in ("cwd", "directory_tree"):
             if env.get(key):
                 res = sanitize_untrusted_text(
@@ -215,9 +283,13 @@ def compile_prompt(
                 _merge_counts(redactions, res.redaction_counts)
             env["project_hints"] = sanitized_hints
 
-    triage_target = env.get("error_log") or (
-        tier1_prompt.sanitized_text if warnings else ""
-    )
+    if env.get("error_log"):
+        triage_target = (
+            f"[USER_PROMPT]\n{tier1_prompt.sanitized_text}\n\n"
+            f"[ERROR_LOG]\n{env['error_log']}"
+        )
+    else:
+        triage_target = tier1_prompt.sanitized_text
     triage = triage_untrusted_data(
         triage_target,
         warnings,
