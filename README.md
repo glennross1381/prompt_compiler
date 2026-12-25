@@ -112,3 +112,7 @@ On a secondary workstation (such as a laptop), create `config.local.json` if you
 }
 ```
 If your LAN inference server requires authentication, set `LAN_LLM_API_KEY` (or the env var named in `llm.lan_api_key_env`) in your shell environment; `prompt_compiler` sends `Authorization: Bearer <token>` only to `lan_lmstudio_url` and never writes tokens to config or logs.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
