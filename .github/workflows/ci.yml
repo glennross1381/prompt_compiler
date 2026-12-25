@@ -66,9 +66,12 @@ jobs:
               r"\bAKIA[0-9A-Z]{16}\b)"
           )
 
+          binary_suffixes = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico"}
           for rel in tracked:
               p = pathlib.Path(rel)
               if not p.is_file():
+                  continue
+              if p.suffix.lower() in binary_suffixes:
                   continue
               raw = p.read_bytes()
               if raw.startswith((b"\xff\xfe", b"\xfe\xff", b"\xef\xbb\xbf")):

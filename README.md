@@ -1,8 +1,12 @@
 # Context-Aware Prompt Compiler & AI Security Gateway
 
+[![CI](https://github.com/glennross1381/prompt_compiler/actions/workflows/ci.yml/badge.svg)](https://github.com/glennross1381/prompt_compiler/actions/workflows/ci.yml)
+
 Cross-platform voice-dump compiler and 3-tier fail-safe AI security pipeline designed to run locally on Windows and macOS (and optionally sync via Syncthing) so multiple workstations share identical rules, security gates, modes, and local LLM failover routing.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full defense-in-depth architecture and OWASP LLM Top 10 threat model, and [SECURITY.md](SECURITY.md) for vulnerability reporting and security boundaries.
+
+![Prompt Compiler Studio scrubbing a sample API key and compiling a rough voice dump into structured XML](docs/studio-screenshot.png)
 
 ## In Plain English
 
